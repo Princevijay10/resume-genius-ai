@@ -1,30 +1,28 @@
-import React, { useState } from "react";
-import Login from "./pages/Login";
+import { Routes, Route } from "react-router-dom";
 import Signup from "./pages/Signup";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import ForgotPassword from "./pages/ForgotPassword";
+import Navbar from "./components/Navbar";
+import ProtectedRoute from "./components/ProtectedRoute";
+
 
 function App() {
-  const [page, setPage] = useState("login");
-
   return (
-    <div style={{ textAlign: "center" }}>
-      <h1>Resume Genius AI</h1>
+    <>
+      <Navbar />
 
-      {page === "login" ? <Login /> : <Signup />}
-
-      <br />
-
-      {page === "login" ? (
-        <p>
-          Don't have an account?{" "}
-          <button onClick={() => setPage("signup")}>Signup</button>
-        </p>
-      ) : (
-        <p>
-          Already have an account?{" "}
-          <button onClick={() => setPage("login")}>Login</button>
-        </p>
-      )}
-    </div>
+      <Routes>
+        <Route path="/" element={<Signup />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/dashboard"  element={<ProtectedRoute> <Dashboard />
+         </ProtectedRoute>
+  }
+/>
+      </Routes>
+    </>
   );
 }
 
