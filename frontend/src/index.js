@@ -8,9 +8,9 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
 root.render(
-  <GoogleOAuthProvider clientId="YOUR_REAL_GOOGLE_CLIENT_ID">
-    <BrowserRouter>
+  <BrowserRouter>
+    <GoogleOAuthProvider clientId="YOUR_REAL_CLIENT_ID">
       <App />
-    </BrowserRouter>
-  </GoogleOAuthProvider>
+    </GoogleOAuthProvider>
+  </BrowserRouter>
 );

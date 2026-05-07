@@ -8,10 +8,11 @@ const authRoutes = require("./routes/authRoutes");
 const protectedRoutes = require("./routes/protected");
 
 const app = express();
+const resumeRoutes = require("./routes/resumeRoutes");
 
 app.use(cors());
 app.use(express.json());
-
+app.use("/api/resume", resumeRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api", protectedRoutes);
 

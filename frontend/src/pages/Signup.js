@@ -1,17 +1,15 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 
 function Signup() {
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
-  useEffect(() => {
-  const token = localStorage.getItem("token");
-  if (token) {
-    navigate("/dashboard");
-  }
-}, []);
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: ""
+  });
 
   const submit = async (e) => {
     e.preventDefault();
@@ -21,45 +19,137 @@ function Signup() {
       return;
     }
 
-    const res = await fetch("http://localhost:5000/api/auth/signup", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(form)
-    });
+    try {
+      const res = await fetch("http://localhost:5000/api/auth/signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(form)
+      });
 
-    const data = await res.json();
-    alert(data.message);
+      const data = await res.json();
 
-    window.location.href = "/login";
+      alert(data.message);
+
+      navigate("/login");
+
+    } catch (err) {
+      alert("Signup failed");
+    }
   };
 
   return (
-    <div>
-      <form onSubmit={submit}>
-        <input placeholder="Name" onChange={e=>setForm({...form,name:e.target.value})}/>
-        <input placeholder="Email" onChange={e=>setForm({...form,email:e.target.value})}/>
-        <input type="password" placeholder="Password" onChange={e=>setForm({...form,password:e.target.value})}/>
-        <button>Signup</button>
+    <div style={styles.container}>
+      <div style={styles.card}>
+        <h1 style={styles.heading}>Create Account</h1>
 
-        <p>Already have account? <Link to="/login">Login</Link></p>
-      </form>
+        <form onSubmit={submit} style={styles.form}>
+          <input
+            style={styles.input}
+            type="text"
+            placeholder="Full Name"
+            onChange={(e) =>
+              setForm({ ...form, name: e.target.value })
+            }
+          />
 
-      <GoogleLogin
-        onSuccess={async (cred) => {
-          const res = await fetch("http://localhost:5000/api/auth/google-login", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({ credential: cred.credential })
-          });
+          <input
+            style={styles.input}
+            type="email"
+            placeholder="Email"
+            onChange={(e) =>
+              setForm({ ...form, email: e.target.value })
+            }
+          />
 
-          const data = await res.json();
+          <input
+            style={styles.input}
+            type="password"
+            placeholder="Password"
+            onChange={(e) =>
+              setForm({ ...form, password: e.target.value })
+            }
+          />
 
-          localStorage.setItem("token", data.token);
-          window.location.href = "/dashboard";
-        }}
-      />
+          <button style={styles.button} type="submit">
+            Signup
+          </button>
+        </form>
+
+        <p>
+          Already have an account?
+          <Link to="/login"> Login</Link>
+        </p>
+
+        <div style={styles.divider}></div>
+
+        <h3>Continue with Google</h3>
+
+        <GoogleLogin
+          onSuccess={(credentialResponse) => {
+            console.log(credentialResponse);
+            alert("Google Login Success");
+          }}
+          onError={() => {
+            alert("Google Login Failed");
+          }}
+        />
+      </div>
     </div>
   );
 }
+
+const styles = {
+  container: {
+    paddingTop: "80px",
+    minHeight: "100vh",
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    background: "#f4f4f4"
+  },
+
+  card: {
+    width: "400px",
+    background: "#fff",
+    padding: "40px",
+    borderRadius: "12px",
+    boxShadow: "0px 0px 10px rgba(0,0,0,0.1)",
+    textAlign: "center"
+  },
+
+  heading: {
+    marginBottom: "20px"
+  },
+
+  form: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "15px"
+  },
+
+  input: {
+    padding: "12px",
+    borderRadius: "8px",
+    border: "1px solid #ccc",
+    fontSize: "16px"
+  },
+
+  button: {
+    padding: "12px",
+    background: "#222",
+    color: "#fff",
+    border: "none",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontSize: "16px"
+  },
+
+  divider: {
+    margin: "20px 0",
+    borderTop: "1px solid #ddd"
+  }
+};
 
 export default Signup;

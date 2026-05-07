@@ -26,6 +26,15 @@ router.post("/signup", async (req, res) => {
 // LOGIN
 router.post("/login", async (req, res) => {
   const { email, password } = req.body;
+  const token = jwt.sign(
+  { id: user._id },
+  process.env.JWT_SECRET
+);
+
+res.json({
+  message: "Login successful",
+  token
+});
 
   const user = await User.findOne({ email });
 
@@ -80,7 +89,12 @@ router.post("/google-login", async (req, res) => {
       });
     }
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
+    const token = jwt.sign(
+  { id: user._id },
+      process.env.JWT_SECRET
+    );
+
+    res.json({ token });
 
     res.json({ token });
 
