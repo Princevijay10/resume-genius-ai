@@ -9,11 +9,19 @@ const protectedRoutes = require("./routes/protected");
 
 const app = express();
 const resumeRoutes = require("./routes/resumeRoutes");
+const atsRoutes = require("./routes/atsRoutes");
+const uploadRoutes =
+  require("./routes/uploadRoutes");
+const aiRoutes =
+  require("./routes/aiRoutes");
 
 app.use(cors());
 app.use(express.json());
 app.use("/api/resume", resumeRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/ai", aiRoutes);
+app.use("/api/upload", uploadRoutes);
+app.use("/api/ats", atsRoutes);
 app.use("/api", protectedRoutes);
 
 app.get("/", (req, res) => {

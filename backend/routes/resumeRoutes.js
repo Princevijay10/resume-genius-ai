@@ -58,4 +58,55 @@ router.get("/my-resumes", auth, async (req, res) => {
   }
 });
 
+router.delete("/delete/:id", auth, async (req, res) => {
+
+  try {
+
+    await Resume.findByIdAndDelete(
+      req.params.id
+    );
+
+    res.json({
+      message: "Resume deleted successfully"
+    });
+
+  } catch (err) {
+
+    console.log(err);
+
+    res.status(500).json({
+      message: "Server Error"
+    });
+  }
+});
+
+router.put("/update/:id", auth, async (req, res) => {
+
+  try {
+
+    const updatedResume =
+      await Resume.findByIdAndUpdate(
+
+        req.params.id,
+
+        req.body,
+
+        { new: true }
+      );
+
+    res.json({
+      message: "Resume updated successfully",
+      updatedResume
+    });
+
+  } catch (err) {
+
+    console.log(err);
+
+    res.status(500).json({
+      message: "Server Error"
+    });
+  }
+});
+
 module.exports = router;
