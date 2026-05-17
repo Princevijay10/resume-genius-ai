@@ -1,56 +1,41 @@
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 function Navbar() {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const token = localStorage.getItem("token");
-  
 
-  const logout = () => {
-    localStorage.removeItem("token");
+  const handleLogout = () => {
+    logout();
     navigate("/login");
   };
 
   return (
-    <nav
-  style={{
-    padding: "15px 30px",
-    background: "#111",
-    color: "#fff",
-    display: "flex",
-    gap: "20px",
-    alignItems: "center",
-    position: "fixed",
-    width: "100%",
-    top: 0,
-    left: 0,
-    zIndex: 1000
-  }}
->
-      <Link to="/" style={{ marginRight: 10, color: "#fff" }}>Home</Link>
+    <nav className="top-nav">
+      <Link to={token ? "/dashboard" : "/"} className="nav-brand">
+        ResumGeniusAI
+      </Link>
 
-      {token ? (
-        <>
-          <Link to="/dashboard" style={{ marginRight: 10, color: "#fff" }}>
-            Dashboard
-          </Link>
-          <button onClick={logout}>Logout</button>
-        </>
-      ) : (
-        <>
-          <Link to="/login" style={{ marginRight: 10, color: "#fff" }}>
-            Login
-          </Link>
-          <Link
-            to="/my-resumes"
-            style={{ marginRight: 10, color: "#fff" }}
-          >
-            My Resumes
-          </Link>
-          <Link to="/" style={{ color: "#fff" }}>
-            Signup
-          </Link>
-        </>
-      )}
+      <div className="nav-links">
+        <Link to="/">Home</Link>
+        {token ? (
+          <>
+            <Link to="/dashboard">Dashboard</Link>
+            <Link to="/resume-builder">Builder</Link>
+            <Link to="/jobs">Jobs</Link>
+            {user?.role === "admin" && <Link to="/admin">Admin</Link>}
+            <button type="button" className="nav-logout" onClick={handleLogout}>
+              Logout
+            </button>
+          </>
+        ) : (
+          <>
+            <Link to="/login">Login</Link>
+            <Link to="/signup">Signup</Link>
+          </>
+        )}
+      </div>
     </nav>
   );
 }

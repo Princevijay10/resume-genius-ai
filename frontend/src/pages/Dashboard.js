@@ -1,201 +1,87 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Layout from "../components/Layout";
+import api from "../services/api";
 
 function Dashboard() {
   const navigate = useNavigate();
-
-  const [message, setMessage] = useState("");
+  const [data, setData] = useState(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      navigate("/login");
-      return;
-    }
-
-    fetch("http://localhost:5000/api/dashboard", {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    })
-      .then(res => res.json())
-      .then(data => {
-        setMessage(data.message);
-      })
-      .catch(() => {
-        alert("Unauthorized");
-        navigate("/login");
-      });
-
-  }, [navigate]);
-
-  const logout = () => {
-    localStorage.removeItem("token");
-    navigate("/login");
-  };
+    api.getDashboard().then(setData).catch(console.log);
+  }, []);
 
   return (
-    <div style={styles.container}>
-
-      {/* Sidebar */}
-      <div style={styles.sidebar}>
-        <h2>ResumeAI</h2>
-
-        <button style={styles.sideBtn}>
-          Dashboard
-        </button>
-
-        <button
-          style={styles.sideBtn}
-          onClick={() => navigate("/my-resumes")}
-        >
-          My Resumes
-        </button>
-
-        <button style={styles.sideBtn}>
-          Templates
-        </button>
-
-        <button style={styles.logoutBtn} onClick={logout}>
-          Logout
-        </button>
+    <Layout
+      title="Dashboard"
+      subtitle={data?.message || "Your career assistant overview"}
+    >
+      <div className="stats-row">
+        <div className="card stat-card">
+          <h2>{data?.stats?.totalResumes ?? 0}</h2>
+          <p>Total Resumes</p>
+        </div>
+        <div className="card stat-card">
+          <h2>{data?.stats?.latestAtsScore ?? 0}%</h2>
+          <p>Latest ATS Score</p>
+        </div>
+        <div className="card stat-card">
+          <h2>AI</h2>
+          <p>Career + Interview Tools</p>
+        </div>
       </div>
 
-      {/* Main Content */}
-      <div style={styles.main}>
-
-        {/* Top Section */}
-        <div style={styles.topbar}>
-          <h1>Dashboard</h1>
-        </div>
-
-        {/* Welcome Card */}
-        <div style={styles.card}>
-          <h2>Welcome Back 👋</h2>
-          <p>{message}</p>
-        </div>
-
-        {/* Stats */}
-        <div style={styles.statsContainer}>
-
-          <div style={styles.statsCard}>
-            <h2>12</h2>
-            <p>Total Resumes</p>
-          </div>
-
-          <div style={styles.statsCard}>
-            <h2>5</h2>
-            <p>Templates Used</p>
-          </div>
-
-          <div style={styles.statsCard}>
-            <h2>8</h2>
-            <p>Downloads</p>
-          </div>
-
-        </div>
-
-        {/* Action Section */}
-        <div style={styles.card}>
-          <h2>Create New Resume</h2>
-
-          <p>
-            Build professional ATS-friendly resumes in minutes.
-          </p>
-
+      <div className="action-grid">
+        <div className="card action-card">
+          <h3>Build or Upload Resume</h3>
+          <p>Create manually or upload PDF, DOCX, or image for parsing.</p>
           <button
-            style={styles.createBtn}
-          onClick={() => navigate("/resume-builder")}>
-            + Create Resume
+            type="button"
+            className="btn btn-primary"
+            onClick={() => navigate("/resume-builder")}
+          >
+            Open Resume Builder
           </button>
         </div>
 
+        <div className="card action-card">
+          <h3>Job Matches</h3>
+          <p>See roles matched to your skills with gap analysis.</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => navigate("/jobs")}
+          >
+            View Jobs
+          </button>
+        </div>
+
+        <div className="card action-card">
+          <h3>Career Suggestions</h3>
+          <p>AI recommends paths and skills to learn next.</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate("/career")}
+          >
+            Get Suggestions
+          </button>
+        </div>
+
+        <div className="card action-card">
+          <h3>Interview Prep</h3>
+          <p>Generate technical, HR, and situational questions.</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate("/interview-prep")}
+          >
+            Start Prep
+          </button>
+        </div>
       </div>
-    </div>
+    </Layout>
   );
 }
-
-const styles = {
-
-  container: {
-    display: "flex",
-    minHeight: "100vh",
-    background: "#f4f4f4"
-  },
-
-  sidebar: {
-    width: "250px",
-    background: "#111",
-    color: "#fff",
-    padding: "30px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "20px"
-  },
-
-  sideBtn: {
-    padding: "12px",
-    border: "none",
-    background: "#222",
-    color: "#fff",
-    borderRadius: "8px",
-    cursor: "pointer",
-    textAlign: "left"
-  },
-
-  logoutBtn: {
-    marginTop: "auto",
-    padding: "12px",
-    border: "none",
-    background: "crimson",
-    color: "#fff",
-    borderRadius: "8px",
-    cursor: "pointer"
-  },
-
-  main: {
-    flex: 1,
-    padding: "40px"
-  },
-
-  topbar: {
-    marginBottom: "30px"
-  },
-
-  card: {
-    background: "#fff",
-    padding: "25px",
-    borderRadius: "12px",
-    boxShadow: "0px 0px 10px rgba(0,0,0,0.08)",
-    marginBottom: "30px"
-  },
-
-  statsContainer: {
-    display: "flex",
-    gap: "20px",
-    marginBottom: "30px"
-  },
-
-  statsCard: {
-    flex: 1,
-    background: "#fff",
-    padding: "25px",
-    borderRadius: "12px",
-    textAlign: "center",
-    boxShadow: "0px 0px 10px rgba(0,0,0,0.08)"
-  },
-
-  createBtn: {
-    marginTop: "15px",
-    padding: "12px 20px",
-    border: "none",
-    background: "#111",
-    color: "#fff",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontSize: "16px"
-  }
-};
 
 export default Dashboard;
