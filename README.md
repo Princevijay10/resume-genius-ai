@@ -107,4 +107,4 @@ resume-genius-ai/
 
 ## Author
 
-Prince Vijayvargiy — VGU MCA (VGU24ODS3MCA0035)
+Prince Vijayvargiy 
