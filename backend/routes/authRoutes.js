@@ -78,6 +78,12 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    if (user.password === "google_oauth") {
+      return res.status(400).json({
+        message: "This account uses Google login. Please sign in with Google."
+      });
+    }
+
     const match = await bcrypt.compare(
       password,
       user.password
@@ -95,9 +101,23 @@ router.post("/login", async (req, res) => {
       { expiresIn: "7d" }
     );
 
+    const adminEmails = (process.env.ADMIN_EMAILS || "admin@resumgenius.ai")
+      .split(",")
+      .map((e) => e.trim().toLowerCase());
+
+    const isAdmin =
+      user.role === "admin" ||
+      adminEmails.includes(user.email.toLowerCase());
+
     res.json({
       message: "Login successful",
-      token
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: isAdmin ? "admin" : user.role
+      }
     });
 
   } catch (err) {
@@ -165,6 +185,12 @@ router.post("/google-login", async (req, res) => {
 
     const { credential } = req.body;
 
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return res.status(503).json({
+        message: "Google login not configured. Set GOOGLE_CLIENT_ID in .env"
+      });
+    }
+
     const ticket = await client.verifyIdToken({
       idToken: credential,
       audience: process.env.GOOGLE_CLIENT_ID
@@ -177,11 +203,10 @@ router.post("/google-login", async (req, res) => {
     });
 
     if (!user) {
-
       user = await User.create({
         name: payload.name,
         email: payload.email,
-        password: "google_user"
+        password: "google_oauth"
       });
     }
 
@@ -191,9 +216,23 @@ router.post("/google-login", async (req, res) => {
       { expiresIn: "7d" }
     );
 
+    const adminEmails = (process.env.ADMIN_EMAILS || "admin@resumgenius.ai")
+      .split(",")
+      .map((e) => e.trim().toLowerCase());
+
+    const isAdmin =
+      user.role === "admin" ||
+      adminEmails.includes(user.email.toLowerCase());
+
     res.json({
       message: "Google login successful",
-      token
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: isAdmin ? "admin" : user.role
+      }
     });
 
   } catch (err) {

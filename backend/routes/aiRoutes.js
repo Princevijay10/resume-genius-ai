@@ -1,101 +1,71 @@
 const express = require("express");
-
 const router = express.Router();
+const auth = require("../middleware/authMiddleware");
+const aiService = require("../services/aiService");
+const logUsage = require("../utils/logUsage");
 
-const {
-  GoogleGenerativeAI
-} = require("@google/generative-ai");
-
-
-
-const genAI =
-  new GoogleGenerativeAI(
-    process.env.GEMINI_API_KEY
-  );
-
-
-
-// AI RESUME IMPROVEMENT
-router.post(
-  "/improve-resume",
-
-  async (req, res) => {
-
-    try {
-
-      const {
-        name,
-        skills,
-        education,
-        experience
-      } = req.body;
-
-
-
-      const model =
-        genAI.getGenerativeModel({
-          model: "gemini-1.5-flash"
-        });
-
-
-
-      const prompt = `
-
-You are a professional ATS resume expert.
-
-Improve this resume professionally.
-
-Add:
-- better wording
-- ATS keywords
-- professional formatting
-- stronger experience descriptions
-- skill improvements
-
-Resume:
-
-Name:
-${name}
-
-Skills:
-${skills}
-
-Education:
-${education}
-
-Experience:
-${experience}
-
-`;
-
-
-
-      const result =
-        await model.generateContent(
-          prompt
-        );
-
-      const response =
-        result.response.text();
-
-
-
-      res.json({
-        improvedResume: response
-      });
-
-    } catch (err) {
-
-      console.log(err);
-
-      res.status(500).json({
-        message:
-          "AI improvement failed"
-      });
-    }
+router.post("/improve-resume", auth, async (req, res) => {
+  try {
+    const improvedResume = await aiService.improveResume(req.body);
+    await logUsage(req.user?.id, "ai_improve");
+    res.json({ improvedResume });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ message: "AI improvement failed" });
   }
-);
+});
 
+router.post("/chat", auth, async (req, res) => {
+  try {
+    const { message, context } = req.body;
+    if (!message?.trim()) {
+      return res.status(400).json({ message: "Message is required" });
+    }
+    const reply = await aiService.chatReply(message, context || "");
+    await logUsage(req.user.id, "ai_chat");
+    res.json({ reply });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ message: "Chat failed" });
+  }
+});
 
+router.post("/career-suggestions", auth, async (req, res) => {
+  try {
+    const suggestions = await aiService.getCareerSuggestions(req.body);
+    await logUsage(req.user.id, "career_suggest");
+    res.json(suggestions);
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ message: "Career suggestions failed" });
+  }
+});
+
+router.post("/interview-questions", auth, async (req, res) => {
+  try {
+    const { jobTitle, company, skills } = req.body;
+    const questions = await aiService.getInterviewQuestions(
+      jobTitle,
+      company,
+      skills || ""
+    );
+    await logUsage(req.user.id, "interview_prep", { jobTitle, company });
+    res.json({ questions });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ message: "Interview question generation failed" });
+  }
+});
+
+router.post("/parse-resume", auth, async (req, res) => {
+  try {
+    const { rawText } = req.body;
+    const parsed = await aiService.parseResumeWithAI(rawText || "");
+    res.json({ parsedData: parsed });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ message: "AI parsing failed" });
+  }
+});
 
 module.exports = router;
