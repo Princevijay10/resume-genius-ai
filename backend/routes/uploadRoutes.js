@@ -1,566 +1,325 @@
 const express = require("express");
 const router = express.Router();
-
 const multer = require("multer");
-const pdfParse = require("pdf-parse");
-const mammoth = require("mammoth");
-const fs = require("fs");
 const path = require("path");
-
-
-
-// ================= STORAGE =================
-
-const storage =
-  multer.diskStorage({
-
-    destination:
-      (req, file, cb) => {
-
-        cb(null, path.join(__dirname, "../uploads"));
-      },
-
-    filename:
-      (req, file, cb) => {
-
-        cb(
-          null,
-          Date.now() +
-          "-" +
-          file.originalname
-        );
-      }
-  });
-
-
-
-const fileFilter = (req, file, cb) => {
-  const allowedTypes = [
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  ];
-  
-  if (allowedTypes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Only PDF, DOC, and DOCX files are allowed"), false);
-  }
-};
+const fs = require("fs");
+const mammoth = require("mammoth");
+const pdfParse = require("pdf-parse");
+const Tesseract = require("tesseract.js");
+const sharp = require("sharp");
 
 const upload = multer({
-  storage,
-  fileFilter,
-  limits: {
-    fileSize: 10 * 1024 * 1024 // 10MB limit
-  }
+  dest: "uploads/"
 });
-
-
-const parseResume = (text) => {
-
-  const cleanText = text
-    .replace(/\r/g, "")
-    .replace(/\t/g, " ")
-    .replace(/\u2022/g, "•")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const lines = text
-    .split("\n")
-    .map(line => line.trim())
-    .filter(Boolean);
-
-  // ======================
-  // EMAIL
-  // ======================
-  const emailMatch =
-    cleanText.match(
-      /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
-    );
-
-  const email =
-    emailMatch
-      ? emailMatch[0]
-      : "";
-
-  // ======================
-  // PHONE
-  // ======================
-  const phoneMatch =
-    cleanText.match(
-      /(\+91[- ]?)?\d{10}|(\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})/
-    );
-
-  const phone =
-    phoneMatch
-      ? phoneMatch[0]
-      : "";
-
-  // ======================
-  // NAME
-  // ======================
-  let name = "";
-
-  const blockedWords = [
-    "resume",
-    "curriculum vitae",
-    "summary",
-    "objective",
-    "career objective",
-    "profile",
-    "skills",
-    "technical skills",
-    "education",
-    "experience",
-    "project",
-    "projects",
-    "role",
-    "date of birth",
-    "father",
-    "mother",
-    "organization",
-    "name of organization",
-    "email",
-    "phone",
-    "contact",
-    "address",
-    "professional summary"
-  ];
-
-  // First 8 lines priority
-  for (let line of lines.slice(0, 8)) {
-
-    const lower =
-      line.toLowerCase();
-
-    const isBlocked =
-      blockedWords.some(word =>
-        lower.includes(word)
-      );
-
-    const looksLikeName =
-      /^[A-Za-z\s.]+$/.test(line) &&
-      line.length > 3 &&
-      line.length < 35;
-
-    const hasEmail =
-      line.includes("@");
-
-    const hasNumber =
-      /\d/.test(line);
-
-    if (
-      !isBlocked &&
-      looksLikeName &&
-      !hasEmail &&
-      !hasNumber
-    ) {
-      name = line;
-      break;
-    }
-  }
-
-  // fallback from email line
-  if (!name && email) {
-
-    const emailIndex =
-      lines.findIndex(line =>
-        line.includes(email)
-      );
-
-    if (emailIndex > 0) {
-
-      const candidate =
-        lines[emailIndex - 1];
-
-      if (
-        /^[A-Za-z\s.]+$/.test(candidate)
-      ) {
-        name = candidate;
-      }
-    }
-  }
-
-  // title case
-  name = name
-    .toLowerCase()
-    .replace(/\b\w/g, c =>
-      c.toUpperCase()
-    );
-
-  // ======================
-  // SECTION EXTRACTOR
-  // ======================
-  const extractSection = (
-    starts,
-    stops
-  ) => {
-
-    const startIndex =
-      lines.findIndex(line =>
-        starts.some(start =>
-          line
-            .toLowerCase()
-            .includes(start)
-        )
-      );
-
-    if (startIndex === -1)
-      return "";
-
-    const content = [];
-
-    for (
-      let i = startIndex + 1;
-      i < lines.length;
-      i++
-    ) {
-
-      const current =
-        lines[i]
-          .toLowerCase();
-
-      const shouldStop =
-        stops.some(stop =>
-          current.includes(stop)
-        );
-
-      if (shouldStop)
-        break;
-
-      const ignoreWords = [
-        "linkedin",
-        "@",
-        "phone",
-        "email",
-        "address"
-      ];
-
-      const ignore =
-        ignoreWords.some(word =>
-          current.includes(word)
-        );
-
-      if (!ignore) {
-        content.push(lines[i]);
-      }
-    }
-
-    return content
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-  };
-
-// ======================
-// SUMMARY
-// ======================
-
-let summary = extractSection(
-  [
-    "summary",
-    "objective",
-    "career objective",
-    "professional summary",
-    "profile"
-  ],
-  [
-    "skills",
-    "technical skills",
-    "education",
-    "experience"
-  ]
-);
-
-// fallback summary
-if (!summary || summary.length < 20) {
-
-  const temp = [];
-
-  for (let i = 0; i < lines.length; i++) {
-
-    const line =
-      lines[i].toLowerCase();
-
-    // stop when skill section starts
-    if (
-      line.includes("skills") ||
-      line.includes("education") ||
-      line.includes("experience")
-    ) {
-      break;
-    }
-
-    // skip bad lines
-    if (
-      lines[i].includes("@") ||
-      /\d{10}/.test(lines[i]) ||
-      lines[i].length < 8
-    ) {
-      continue;
-    }
-
-    temp.push(lines[i]);
-  }
-
-  summary =
-    temp.join(" ").trim();
-}
-
-  // ======================
-  // SKILLS
-  // ======================
-  const skills =
-    extractSection(
-      [
-        "skills",
-        "key skills",
-        "technical skills",
-        "additional skills"
-      ],
-      [
-        "education",
-        "experience",
-        "projects"
-      ]
-    );
-
-  // ======================
-  // EDUCATION
-  // ======================
-  const education =
-    extractSection(
-      [
-        "education",
-        "academic qualification"
-      ],
-      [
-        "experience",
-        "projects",
-        "skills"
-      ]
-    );
-// ======================
-// EXPERIENCE
-// ======================
-
-let experience =
-  extractSection(
-    [
-      "experience",
-      "professional experience",
-      "work experience"
-    ],
-    [
-      "projects",
-      "skills",
-      "education"
-    ]
-  );
-
-// fallback for resumes like Garima
-if (!experience) {
-
-  const expIndex =
-    lines.findIndex(line =>
-      line.toLowerCase()
-        .includes("experience")
-    );
-
-  if (expIndex !== -1) {
-
-    const temp = [];
-
-    for (
-      let i = expIndex + 1;
-      i < lines.length;
-      i++
-    ) {
-
-      temp.push(lines[i]);
-    }
-
-    experience =
-      temp.join(" ");
-  }
-}
-
-// fresher fallback
-if (
-  !experience &&
-  cleanText
-    .toLowerCase()
-    .includes("fresher")
-) {
-  experience = "Fresher";
-}
-
-  return {
-    name,
-    email,
-    phone,
-    summary,
-    skills,
-    education,
-    experience
-  };
-};
-
-
-// ================= UPLOAD ROUTE =================
 
 router.post(
   "/resume",
-
-  (req, res, next) => {
-    upload.single("resume")(req, res, (err) => {
-      if (err instanceof multer.MulterError) {
-        if (err.code === "LIMIT_FILE_SIZE") {
-          return res.status(413).json({
-            message: "File size exceeds 10MB limit"
-          });
-        }
-        if (err.code === "LIMIT_UNEXPECTED_FILE") {
-          return res.status(400).json({
-            message: "Unexpected file field"
-          });
-        }
-        return res.status(400).json({
-          message: err.message
-        });
-      }
-      if (err) {
-        return res.status(400).json({
-          message: err.message
-        });
-      }
-      next();
-    });
-  },
-
+  upload.single("resume"),
   async (req, res) => {
-
     try {
-
       if (!req.file) {
-
-        return res
-          .status(400)
-          .json({
-
-            message:
-              "No file uploaded"
-          });
+        return res.status(400).json({
+          message: "No file uploaded"
+        });
       }
 
+      const filePath = req.file.path;
 
+      const ext = path
+        .extname(req.file.originalname)
+        .toLowerCase();
 
-      const filePath =
-        req.file.path;
+      let extractedText = "";
 
-      const fileType =
-        req.file.mimetype;
-
-      let extractedText =
-        "";
-
-
-
-      // PDF SUPPORT
-      if (
-        fileType ===
-        "application/pdf"
-      ) {
-
+      // ==========================
+      // PDF PARSE
+      // ==========================
+      if (ext === ".pdf") {
         const dataBuffer =
-          fs.readFileSync(
-            filePath
-          );
+          fs.readFileSync(filePath);
 
         const pdfData =
-          await pdfParse(
-            dataBuffer
-          );
+          await pdfParse(dataBuffer);
 
         extractedText =
           pdfData.text;
       }
 
-
-
-      // DOCX SUPPORT
+      // ==========================
+      // DOC / DOCX PARSE
+      // ==========================
       else if (
-
-        fileType.includes(
-          "wordprocessingml"
-        )
-
+        ext === ".docx" ||
+        ext === ".doc"
       ) {
-
         const result =
-          await mammoth
-            .extractRawText({
-              path:
-                filePath
-            });
+          await mammoth.extractRawText({
+            path: filePath
+          });
 
         extractedText =
           result.value;
       }
 
+      // ==========================
+      // IMAGE OCR
+      // ==========================
+      else if (
+        [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".webp"
+        ].includes(ext)
+      ) {
+        const processedPath =
+          filePath +
+          "-processed.png";
 
+        // OCR enhancement
+        await sharp(filePath)
+          .resize({
+            width: 2400
+          })
+          .grayscale()
+          .normalize()
+          .sharpen()
+          .threshold(150)
+          .toFile(
+            processedPath
+          );
 
-      // UNSUPPORTED FILE
-      else {
+        const result =
+          await Tesseract.recognize(
+            processedPath,
+            "eng",
+            {
+              logger: (m) =>
+                console.log(m)
+            }
+          );
 
-        return res
-          .status(400)
-          .json({
+        extractedText =
+          result.data.text;
 
-            message:
-              "Only PDF and DOCX files supported"
-          });
-      }
-
-
-
-      const parsedData =
-        parseResume(
+        console.log(
+          "OCR TEXT:",
           extractedText
         );
 
+        if (
+          fs.existsSync(
+            processedPath
+          )
+        ) {
+          fs.unlinkSync(
+            processedPath
+          );
+        }
+      }
 
+      else {
+        return res
+          .status(400)
+          .json({
+            message:
+              "Unsupported file type"
+          });
+      }
+
+      // ==========================
+      // SMART RESUME PARSER
+      // ==========================
+
+      const cleanText =
+        extractedText
+          .replace(/\r/g, "")
+          .replace(/\t/g, " ")
+          .replace(/\n{2,}/g, "\n")
+          .replace(
+            /\s{2,}/g,
+            " "
+          )
+          .trim();
+
+      const lines =
+        cleanText
+          .split("\n")
+          .map((l) =>
+            l.trim()
+          )
+          .filter(Boolean);
+
+      // NAME
+      let name = "";
+
+      for (const line of lines.slice(
+        0,
+        10
+      )) {
+        if (
+          line.length > 3 &&
+          line.length < 35 &&
+          !line.includes("@") &&
+          !/\d/.test(line) &&
+          !line
+            .toLowerCase()
+            .includes("resume")
+        ) {
+          name = line;
+          break;
+        }
+      }
+
+      // EMAIL
+      const email =
+        cleanText.match(
+          /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}/i
+        )?.[0] || "";
+
+      // PHONE
+      const phone =
+        cleanText.match(
+          /(\+91[- ]?)?[6-9]\d{9}/
+        )?.[0] || "";
+
+      // SUMMARY
+      let summary = "";
+
+      const summaryMatch =
+        cleanText.match(
+          /(summary|profile|objective|professional summary|about me)([\s\S]*?)(skills|education|experience|projects|contact|$)/i
+        );
+
+      if (summaryMatch) {
+        summary =
+          summaryMatch[2]
+            .replace(
+              /\n/g,
+              " "
+            )
+            .trim();
+      }
+
+      // fallback summary
+      if (
+        !summary &&
+        lines.length > 3
+      ) {
+        summary =
+          lines
+            .slice(1, 5)
+            .join(" ")
+            .substring(
+              0,
+              250
+            );
+      }
+
+      // SKILLS
+      let skills = "";
+
+      const skillsMatch =
+        cleanText.match(
+          /(skills|technical skills|expertise|competencies)([\s\S]*?)(education|experience|projects|certification|$)/i
+        );
+
+      if (skillsMatch) {
+        skills =
+          skillsMatch[2]
+            .replace(
+              /\n/g,
+              ", "
+            )
+            .trim();
+      }
+
+      // EDUCATION
+      let education =
+        "";
+
+      const educationMatch =
+        cleanText.match(
+          /(education|academic background|qualification)([\s\S]*?)(experience|projects|employment|$)/i
+        );
+
+      if (
+        educationMatch
+      ) {
+        education =
+          educationMatch[2]
+            .replace(
+              /\n+/g,
+              "\n"
+            )
+            .trim();
+      }
+
+      // EXPERIENCE
+      let experience =
+        "";
+
+      const experienceMatch =
+        cleanText.match(
+          /(experience|employment|work history|professional experience)([\s\S]*?)$/i
+        );
+
+      if (
+        experienceMatch
+      ) {
+        experience =
+          experienceMatch[2]
+            .replace(
+              /\n+/g,
+              "\n"
+            )
+            .trim();
+      }
+
+      // Fresher fallback
+      if (
+        !experience ||
+        experience.length <
+          5
+      ) {
+        experience =
+          "Fresher";
+      }
 
       res.json({
-
-        message:
-          "Resume uploaded successfully",
-
-        extractedText,
-
-        parsedData
+        parsedData: {
+          name,
+          email,
+          phone,
+          summary,
+          skills,
+          education,
+          experience
+        },
+        extractedText
       });
 
+      // cleanup
+      if (
+        fs.existsSync(
+          filePath
+        )
+      ) {
+        fs.unlinkSync(
+          filePath
+        );
+      }
     } catch (err) {
-
-      console.log(
-        "UPLOAD ERROR:",
-        err
-      );
+      console.error(err);
 
       res
         .status(500)
         .json({
-
           message:
-            "Upload failed"
+            "Resume parsing failed"
         });
     }
   }
 );
 
-
-
-module.exports =
-  router;
+module.exports = router;
