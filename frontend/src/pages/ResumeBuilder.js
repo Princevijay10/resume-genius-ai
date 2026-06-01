@@ -24,7 +24,6 @@ function ResumeBuilder() {
     experience: prefill.experience || "",
     summary: prefill.summary || ""
   });
-
   const [atsResult, setAtsResult] = useState(null);
   const [aiResume, setAiResume] = useState("");
   const [loading, setLoading] = useState("");

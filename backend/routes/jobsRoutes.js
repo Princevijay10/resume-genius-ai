@@ -1,24 +1,55 @@
 const express = require("express");
 const router = express.Router();
+
 const auth = require("../middleware/authMiddleware");
-const { matchJobs } = require("../services/jobService");
+const { matchJobs, mockJobs } = require("../services/jobService");
 const logUsage = require("../utils/logUsage");
 
 router.post("/match", auth, async (req, res) => {
   try {
     const { skills } = req.body;
-    const jobs = matchJobs(skills || "", 10);
-    await logUsage(req.user.id, "job_match", { count: jobs.length });
-    res.json({ jobs });
+
+    if (!skills || skills.trim() === "") {
+      return res.status(400).json({
+        message: "Please enter skills"
+      });
+    }
+
+    const jobs = matchJobs(skills, 10);
+
+    await logUsage(
+      req.user.id,
+      "job_match",
+      {
+        skills,
+        count: jobs.length
+      }
+    );
+
+    res.json({
+      success: true,
+      category:
+        jobs.length > 0
+          ? jobs[0].category
+          : "general",
+      jobs
+    });
+
   } catch (err) {
-    console.log(err);
-    res.status(500).json({ message: "Job matching failed" });
+    console.log("Job Match Error:", err);
+
+    res.status(500).json({
+      success: false,
+      message: "Job matching failed"
+    });
   }
 });
 
 router.get("/all", auth, (req, res) => {
-  const { mockJobs } = require("../services/jobService");
-  res.json({ jobs: mockJobs });
+  res.json({
+    success: true,
+    jobs: mockJobs
+  });
 });
 
 module.exports = router;
