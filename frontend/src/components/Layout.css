@@ -1,0 +1,20 @@
+.rg-app-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-main);
+}
+
+.rg-main-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rg-content-container {
+  flex: 1;
+  padding: 24px 28px;
+  max-width: 1480px;
+  width: 100%;
+  margin: 0 auto;
+}

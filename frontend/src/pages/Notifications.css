@@ -1,0 +1,49 @@
+.notifications-page{
+padding:20px;
+}
+
+.page-header h1{
+font-size:34px;
+font-weight:700;
+margin-bottom:10px;
+}
+
+.page-header p{
+color:#64748b;
+margin-bottom:30px;
+}
+
+.notification-list{
+display:flex;
+flex-direction:column;
+gap:20px;
+}
+
+.notification-card{
+background:white;
+padding:25px;
+border-radius:20px;
+
+box-shadow:
+0 8px 30px rgba(0,0,0,.06);
+
+transition:.3s;
+}
+
+.notification-card:hover{
+transform:translateY(-5px);
+}
+
+.notification-card h3{
+margin-bottom:10px;
+}
+
+.notification-card p{
+color:#64748b;
+margin-bottom:12px;
+}
+
+.notification-card span{
+font-size:14px;
+color:#94a3b8;
+}
