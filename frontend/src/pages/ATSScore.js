@@ -1,234 +1,511 @@
-import React, { useState } from "react";
-import Layout from "../components/Layout";
-import api from "../services/api";
-import { extractResumeFromFile } from "../utils/resumeParser";
-import { calculateATSScore } from "../utils/atsScore";
+import React, { useState, useEffect } from "react";
+import { FiUpload, FiCheckCircle, FiAlertCircle, FiZap, FiFileText } from "react-icons/fi";
+import { extractTextFromFile, parseResumeStructured } from "../utils/clientFileParser";
+import { useTheme } from "../context/ThemeContext";
 
-const emptyResume = {
-  name: "",
-  email: "",
-  phone: "",
-  summary: "",
-  skills: "",
-  education: "",
-  experience: ""
-};
+const ATSScore = () => {
+  const { showToast } = useTheme();
+  const [form, setForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    linkedinOrGithub: "",
+    summary: "",
+    skills: "",
+    education: "",
+    experience: "",
+    projects: "",
+    jobDescription: "",
+  });
+  const [result, setResult] = useState(null);
 
-function ATSScore() {
-  const [resume, setResume] = useState(emptyResume);
-  const [score, setScore] = useState(null);
-  const [tips, setTips] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState("");
+  useEffect(() => {
+    try {
+      const draft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
+      if (draft) {
+        setForm((prev) => ({
+          ...prev,
+          fullName: draft.fullName || "",
+          email: draft.email || "",
+          phone: draft.phone || "",
+          linkedinOrGithub: [draft.linkedin, draft.github].filter(Boolean).join(" | "),
+          summary: draft.summary || "",
+          skills: Array.isArray(draft.skills) ? draft.skills.join(", ") : "",
+          education: Array.isArray(draft.education)
+            ? draft.education
+                .map((e) => [e.degree, e.institution, e.year].filter(Boolean).join(" - "))
+                .join("\n")
+            : "",
+          experience: Array.isArray(draft.experience)
+            ? draft.experience
+                .map((ex) => `${ex.role} (${ex.company} ${ex.duration}): ${ex.description}`)
+                .join("\n")
+            : "",
+          projects: Array.isArray(draft.projects)
+            ? draft.projects.map((p) => `${p.name} [${p.tech}]: ${p.description}`).join("\n")
+            : "",
+        }));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  const handleChange = (e) => {
-    setResume({ ...resume, [e.target.name]: e.target.value });
-  };
-
-  const applyParsedResume = (parsed = {}) => {
-    const nextResume = {
-      name: parsed.name || "",
-      email: parsed.email || "",
-      phone: parsed.phone || "",
-      summary: parsed.summary || "",
-      skills: Array.isArray(parsed.skills) ? parsed.skills.join(", ") : parsed.skills || "",
-      education: parsed.education || "",
-      experience: parsed.experience || ""
-    };
-
-    setResume(nextResume);
-    const result = calculateATSScore(nextResume);
-    setScore(result.atsScore);
-    setTips(result.suggestions);
-  };
-
-  const handleUpload = async (e) => {
+  // Strictly accepts PDF, DOC, DOCX, JPG, JPEG, PNG only (via extractTextFromFile guard)
+  const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     try {
-      setLoading(true);
-      setUploadStatus("Reading resume...");
-      let data;
+      const rawText = await extractTextFromFile(file);
+      const parsed = parseResumeStructured(rawText);
 
-      try {
-        data = await extractResumeFromFile(file, {
-          onStatus: setUploadStatus
-        });
-      } catch (localErr) {
-        setUploadStatus("Trying server parser...");
-        data = await api.uploadResume(file);
-      }
+      setForm((prev) => ({
+        ...prev,
+        fullName: parsed.fullName || prev.fullName,
+        email: parsed.email || prev.email,
+        phone: parsed.phone || prev.phone,
+        linkedinOrGithub:
+          [parsed.linkedin, parsed.github].filter(Boolean).join(" | ") || prev.linkedinOrGithub,
+        summary: parsed.summary || prev.summary,
+        skills: parsed.skills.length ? parsed.skills.join(", ") : prev.skills,
+        education: parsed.education.length
+          ? parsed.education
+              .map((ed) => [ed.degree, ed.institution, ed.year].filter(Boolean).join(" - "))
+              .join("\n")
+          : prev.education,
+        experience: parsed.experience.length
+          ? parsed.experience.map((ex) => `${ex.role} (${ex.company}): ${ex.description}`).join("\n")
+          : prev.experience,
+        projects: parsed.projects.length
+          ? parsed.projects.map((p) => `${p.name}: ${p.description}`).join("\n")
+          : prev.projects,
+      }));
 
-      const parsed = data.parsedData || data.extractedData || data.parsed || {};
-      applyParsedResume(parsed);
-      alert("Resume uploaded and parsed successfully.");
+      showToast(`Parsed "${file.name}" completely!`);
     } catch (err) {
-      alert((err.message || "Resume parsing failed") + ". Please fill manually.");
-    } finally {
-      setLoading(false);
-      setUploadStatus("");
-      e.target.value = "";
+      showToast(
+        err?.message || "Invalid file! Upload only PDF, Word (.doc/.docx), or Image (.jpg/.png)."
+      );
     }
   };
 
-  const checkATS = () => {
-    const result = calculateATSScore(resume);
-    setScore(result.atsScore);
-    setTips(result.suggestions);
-  };
+  const calculateATS = (e) => {
+    e.preventDefault();
+    let score = 0;
+    const feedback = [];
 
-  const improveATSWithAI = async () => {
-    try {
-      setLoading(true);
-      const response = await fetch(`${process.env.REACT_APP_API_URL || "http://localhost:5000/api"}/ai/improve-ats`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(resume)
+    // 1. Contact Info (12 pts)
+    if (form.fullName.trim() && form.email.includes("@") && form.phone.trim().length >= 10) {
+      score += 12;
+      feedback.push({ ok: true, text: "Core contact details (Name, Email, 10-digit Phone) verified." });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Complete Name, valid Email, and 10-digit Phone number (+12 pts).",
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "AI improvement failed");
-      if (data.improved) {
-        const nextResume = { ...resume, ...data.improved };
-        setResume(nextResume);
-        const result = calculateATSScore(nextResume);
-        setScore(result.atsScore);
-        setTips(result.suggestions);
-        alert("Resume improved with AI.");
-      }
-    } catch (err) {
-      alert("AI improvement failed: " + (err.message || "Unknown error"));
-    } finally {
-      setLoading(false);
     }
-  };
 
-  const scoreColor = score === null ? "#6B7280" : score >= 80 ? "#10B981" : score >= 60 ? "#F59E0B" : "#EF4444";
+    // 2. Portfolio / LinkedIn / GitHub Link (8 pts)
+    if (form.linkedinOrGithub.trim().length > 5) {
+      score += 8;
+      feedback.push({
+        ok: true,
+        text: "LinkedIn / GitHub profile link included for recruiter verification.",
+      });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Add LinkedIn or GitHub URL — recruiters look for live code/profiles (+8 pts).",
+      });
+    }
+
+    // 3. Summary Depth (15 pts)
+    const summaryWords = form.summary.trim().split(/\s+/).filter(Boolean).length;
+    if (summaryWords >= 25 && summaryWords <= 85) {
+      score += 15;
+      feedback.push({ ok: true, text: `Ideal professional summary length (${summaryWords} words).` });
+    } else if (summaryWords >= 12) {
+      score += 8;
+      feedback.push({
+        ok: false,
+        text: "Expand summary to 30–60 words with target role + core tech stack (+7 pts).",
+      });
+    } else {
+      feedback.push({ ok: false, text: "Write a complete 3–4 line Objective/Summary (+15 pts)." });
+    }
+
+    // 4. Skills Coverage (20 pts)
+    const skillList = form.skills
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (skillList.length >= 8) {
+      score += 20;
+      feedback.push({
+        ok: true,
+        text: `${skillList.length} relevant skills indexed for ATS keyword filters.`,
+      });
+    } else if (skillList.length >= 4) {
+      score += 12;
+      feedback.push({
+        ok: false,
+        text: "Add 8+ specific tools/frameworks (e.g., REST API, Git, Tailwind) (+8 pts).",
+      });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Add at least 6–8 comma-separated technical skills (+20 pts).",
+      });
+    }
+
+    // 5. Work Experience (15 pts)
+    if (form.experience.trim().length >= 40) {
+      score += 15;
+      feedback.push({
+        ok: true,
+        text: "Work experience / internship section contains descriptive duties.",
+      });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Add detailed work experience or internship responsibilities (+15 pts).",
+      });
+    }
+
+    // 6. Projects Section (12 pts)
+    if (form.projects.trim().length >= 35) {
+      score += 12;
+      feedback.push({ ok: true, text: "Practical projects with implementation details detected." });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Include 2+ projects with tech stack and problem solved (+12 pts).",
+      });
+    }
+
+    // 7. Education (10 pts)
+    if (form.education.trim().length >= 10) {
+      score += 10;
+      feedback.push({ ok: true, text: "Academic qualification details present." });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Add degree, college/university name, and passing year (+10 pts).",
+      });
+    }
+
+    // 8. Action Verbs & Measurable Impact Check (8 pts)
+    const combinedBody = `${form.experience} ${form.projects}`.toLowerCase();
+    const hasActionVerbs =
+      /(developed|implemented|built|designed|managed|created|optimized|integrated|automated|architected|engineered)/.test(
+        combinedBody
+      );
+    const hasNumbers = /\d+%|\d+\+/.test(combinedBody);
+    if (hasActionVerbs && hasNumbers) {
+      score += 8;
+      feedback.push({
+        ok: true,
+        text: "Strong action verbs AND measurable numbers/metrics found.",
+      });
+    } else if (hasActionVerbs) {
+      score += 4;
+      feedback.push({
+        ok: false,
+        text: "Good action verbs, but add measurable metrics (e.g., 'improved speed by 30%', 'handled 500+ records') (+4 pts).",
+      });
+    } else {
+      feedback.push({
+        ok: false,
+        text: "Start bullets with strong action verbs (Developed, Built, Managed, Optimized) and add numbers (+8 pts).",
+      });
+    }
+
+    // Optional Job Description Keyword Match & Missing Keywords
+    let jdStats = null;
+    if (form.jobDescription.trim().length > 15 && skillList.length > 0) {
+      const jdLower = form.jobDescription.toLowerCase();
+      const matched = skillList.filter((sk) => jdLower.includes(sk.toLowerCase()));
+      const jdMatchPercent = Math.round((matched.length / skillList.length) * 100);
+      jdStats = {
+        jdMatchPercent,
+        matchedCount: matched.length,
+        totalSkills: skillList.length,
+      };
+    }
+
+    setResult({ score, feedback, jdStats });
+    localStorage.setItem("rg_latest_ats_score", String(score));
+    showToast(`ATS Evaluation Complete: ${score}/100`);
+  };
 
   return (
-    <Layout>
-      <div style={styles.wrapper}>
-        <h2 style={styles.pageTitle}>ATS Score Checker</h2>
-        <p style={styles.pageSubtitle}>Upload your resume or fill manually to check ATS compatibility</p>
+    <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1fr", gap: "20px", alignItems: "start" }}>
+      <form
+        onSubmit={calculateATS}
+        style={{
+          background: "var(--bg-card)",
+          border: "1px solid var(--border-color)",
+          borderRadius: "14px",
+          padding: "24px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: "1.25rem", fontWeight: 800 }}>ATS Score & Keyword Optimizer</h2>
+            <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+              Full 8-point recruiter & ATS compatibility audit
+            </p>
+          </div>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              padding: "9px 14px",
+              borderRadius: "9px",
+              border: "1px dashed var(--primary)",
+              background: "var(--primary-soft)",
+              color: "var(--primary)",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FiUpload /> Upload Resume (PDF / Word / Image)
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+              hidden
+              onChange={handleFileUpload}
+            />
+          </label>
+        </div>
 
-        <div style={styles.grid}>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>Resume Details</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          <input
+            type="text"
+            placeholder="Full Name"
+            value={form.fullName}
+            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            style={inputStyle}
+          />
+          <input
+            type="email"
+            placeholder="Email Address"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            style={inputStyle}
+          />
+        </div>
 
-            <label style={styles.fileLabel}>
-              Upload Resume (PDF/DOCX/PNG/JPG)
-              <input type="file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp" onChange={handleUpload} style={{ display: "none" }} />
-            </label>
-            {loading && <p style={styles.status}>{uploadStatus || "Processing..."}</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          <input
+            type="text"
+            placeholder="Phone Number"
+            value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            style={inputStyle}
+          />
+          <input
+            type="text"
+            placeholder="LinkedIn / GitHub URL"
+            value={form.linkedinOrGithub}
+            onChange={(e) => setForm({ ...form, linkedinOrGithub: e.target.value })}
+            style={inputStyle}
+          />
+        </div>
 
-            <p style={styles.orText}>or fill manually below</p>
+        <textarea
+          rows="3"
+          placeholder="Complete Objective / Professional Summary"
+          value={form.summary}
+          onChange={(e) => setForm({ ...form, summary: e.target.value })}
+          style={inputStyle}
+        />
 
-            {["name", "email", "phone"].map((field) => (
-              <input
-                key={field}
-                type={field === "email" ? "email" : "text"}
-                name={field}
-                placeholder={field.charAt(0).toUpperCase() + field.slice(1)}
-                value={resume[field]}
-                onChange={handleChange}
-                style={styles.input}
-              />
-            ))}
-            {["summary", "skills", "education", "experience"].map((field) => (
-              <textarea
-                key={field}
-                name={field}
-                placeholder={field.charAt(0).toUpperCase() + field.slice(1) + (field === "skills" ? " (comma separated)" : "")}
-                value={resume[field]}
-                onChange={handleChange}
-                style={styles.textarea}
-              />
-            ))}
+        <textarea
+          rows="2"
+          placeholder="Skills (comma separated, e.g. HTML5, CSS3, JavaScript, PHP, MySQL, MongoDB, GitHub)"
+          value={form.skills}
+          onChange={(e) => setForm({ ...form, skills: e.target.value })}
+          style={inputStyle}
+        />
 
-            <div style={styles.btnRow}>
-              <button style={styles.primaryBtn} onClick={checkATS} disabled={loading}>
-                Check ATS Score
-              </button>
-              <button style={styles.secondaryBtn} onClick={improveATSWithAI} disabled={loading}>
-                Improve with AI
-              </button>
+        <textarea
+          rows="2"
+          placeholder="Education (Degree, University, Passing Year)"
+          value={form.education}
+          onChange={(e) => setForm({ ...form, education: e.target.value })}
+          style={inputStyle}
+        />
+
+        <textarea
+          rows="3"
+          placeholder="Work Experience & Responsibilities"
+          value={form.experience}
+          onChange={(e) => setForm({ ...form, experience: e.target.value })}
+          style={inputStyle}
+        />
+
+        <textarea
+          rows="3"
+          placeholder="Projects & Tech Stack"
+          value={form.projects}
+          onChange={(e) => setForm({ ...form, projects: e.target.value })}
+          style={inputStyle}
+        />
+
+        <textarea
+          rows="2"
+          placeholder="Optional: Paste Target Job Description to compare keyword match..."
+          value={form.jobDescription}
+          onChange={(e) => setForm({ ...form, jobDescription: e.target.value })}
+          style={inputStyle}
+        />
+
+        <button
+          type="submit"
+          style={{
+            padding: "12px",
+            borderRadius: "10px",
+            border: "none",
+            background: "var(--primary)",
+            color: "#ffffff",
+            fontSize: "0.9rem",
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "8px",
+          }}
+        >
+          <FiZap /> Run Full ATS Audit
+        </button>
+      </form>
+
+      {/* Right Result Card */}
+      <div
+        style={{
+          background: "var(--bg-card)",
+          border: "1px solid var(--border-color)",
+          borderRadius: "14px",
+          padding: "24px",
+          position: "sticky",
+          top: "84px",
+        }}
+      >
+        <h3 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: "16px" }}>
+          ATS Evaluation Report
+        </h3>
+
+        {!result ? (
+          <div style={{ textAlign: "center", padding: "40px 16px", color: "var(--text-muted)" }}>
+            <FiFileText style={{ fontSize: "2.4rem", marginBottom: "10px" }} />
+            <p style={{ fontSize: "0.88rem" }}>
+              Upload your resume or click <strong>Run Full ATS Audit</strong> to inspect every section and actionable improvement.
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+              <div
+                style={{
+                  width: "90px",
+                  height: "90px",
+                  minWidth: "90px",
+                  borderRadius: "50%",
+                  background: `conic-gradient(var(--primary) ${result.score * 3.6}deg, var(--bg-subtle) 0deg)`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <div
+                  style={{
+                    width: "68px",
+                    height: "68px",
+                    borderRadius: "50%",
+                    background: "var(--bg-card)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "1.15rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  {result.score}%
+                </div>
+              </div>
+
+              <div>
+                <strong style={{ fontSize: "1.02rem", display: "block" }}>
+                  {result.score >= 85
+                    ? "Recruiter-Ready Resume"
+                    : result.score >= 65
+                    ? "Good Base — Optimize Metrics"
+                    : "Needs Critical Sections"}
+                </strong>
+                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                  {result.jdStats
+                    ? `JD Keyword Overlap: ${result.jdStats.jdMatchPercent}% (${result.jdStats.matchedCount}/${result.jdStats.totalSkills} skills)`
+                    : "Evaluated across 8 ATS parsing & impact rules"}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {result.feedback.map((item, i) => (
+                <div
+                  key={i}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "9px",
+                    padding: "9px 11px",
+                    borderRadius: "9px",
+                    background: "var(--bg-main)",
+                    fontSize: "0.81rem",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  {item.ok ? (
+                    <FiCheckCircle style={{ color: "var(--primary)", marginTop: "2px", minWidth: "15px" }} />
+                  ) : (
+                    <FiAlertCircle style={{ color: "#d97706", marginTop: "2px", minWidth: "15px" }} />
+                  )}
+                  <span>{item.text}</span>
+                </div>
+              ))}
             </div>
           </div>
-
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>ATS Result</h3>
-            {score !== null ? (
-              <>
-                <div style={{ ...styles.scoreCircle, borderColor: scoreColor }}>
-                  <span style={{ color: scoreColor, fontSize: "42px", fontWeight: "800" }}>{score}%</span>
-                </div>
-                <p style={{ textAlign: "center", fontWeight: "600", color: scoreColor, fontSize: "16px", marginBottom: "16px" }}>
-                  {score >= 80 ? "Excellent ATS Resume!" : score >= 60 ? "Good - Needs Minor Improvements" : "Low ATS Score - Needs Work"}
-                </p>
-
-                {tips.length > 0 && (
-                  <>
-                    <h4 style={{ color: "#374151", marginBottom: "10px" }}>Improvement Tips</h4>
-                    <ul style={{ paddingLeft: "18px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                      {tips.map((tip, i) => (
-                        <li key={i} style={{ fontSize: "14px", color: "#6B7280" }}>{tip}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {tips.length === 0 && (
-                  <p style={{ color: "#10B981", fontWeight: "600", textAlign: "center" }}>All sections complete!</p>
-                )}
-
-                <div style={{ marginTop: "20px" }}>
-                  <h4 style={{ color: "#374151", marginBottom: "10px" }}>Score Breakdown</h4>
-                  {[
-                    { label: "Keywords", points: 35, value: calculateATSScore(resume).breakdown.keywords },
-                    { label: "Skills", points: 20, value: calculateATSScore(resume).breakdown.skills },
-                    { label: "Education", points: 15, value: calculateATSScore(resume).breakdown.education },
-                    { label: "Experience", points: 10, value: calculateATSScore(resume).breakdown.experience },
-                    { label: "Contact", points: 10, value: calculateATSScore(resume).breakdown.contact },
-                    { label: "Summary", points: 10, value: calculateATSScore(resume).breakdown.summary }
-                  ].map((item, i) => (
-                    <div key={i} style={styles.breakdownRow}>
-                      <span style={{ fontSize: "13px", color: "#374151" }}>{item.label}</span>
-                      <span style={{ fontSize: "13px", fontWeight: "600", color: item.value ? "#10B981" : "#EF4444" }}>
-                        {item.value}/{item.points}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div style={{ textAlign: "center", padding: "40px 20px", color: "#9CA3AF" }}>
-                <div style={{ fontSize: "44px", marginBottom: "16px", fontWeight: 800 }}>ATS</div>
-                <p style={{ fontSize: "15px" }}>Fill in the form and click <strong>Check ATS Score</strong></p>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
       </div>
-    </Layout>
+    </div>
   );
-}
+};
 
-const styles = {
-  wrapper: { fontFamily: "Arial, sans-serif", padding: "4px" },
-  pageTitle: { fontSize: "26px", fontWeight: "800", color: "#1F2937", margin: "0 0 6px" },
-  pageSubtitle: { fontSize: "14px", color: "#6B7280", margin: "0 0 24px" },
-  grid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" },
-  card: { background: "#fff", borderRadius: "16px", padding: "24px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)", border: "1px solid #E5E7EB", display: "flex", flexDirection: "column", gap: "10px" },
-  cardTitle: { fontSize: "18px", fontWeight: "700", color: "#1F2937", margin: "0 0 4px" },
-  fileLabel: { display: "block", padding: "11px 14px", background: "#EEF2FF", color: "#4F46E5", border: "2px dashed #C7D2FE", borderRadius: "10px", cursor: "pointer", textAlign: "center", fontWeight: "600", fontSize: "13px" },
-  status: { color: "#4F46E5", fontSize: "13px", fontWeight: 700 },
-  orText: { textAlign: "center", color: "#9CA3AF", fontSize: "12px", margin: "4px 0" },
-  input: { padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #E5E7EB", fontSize: "14px", outline: "none", width: "100%", boxSizing: "border-box" },
-  textarea: { padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #E5E7EB", fontSize: "14px", minHeight: "72px", outline: "none", resize: "vertical", width: "100%", boxSizing: "border-box" },
-  btnRow: { display: "flex", gap: "10px", marginTop: "4px" },
-  primaryBtn: { flex: 1, padding: "11px", background: "#4F46E5", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "14px" },
-  secondaryBtn: { flex: 1, padding: "11px", background: "#F3F4F6", color: "#374151", border: "1px solid #E5E7EB", borderRadius: "8px", cursor: "pointer", fontWeight: "600", fontSize: "14px" },
-  scoreCircle: { width: "140px", height: "140px", borderRadius: "50%", border: "6px solid", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px", background: "#F9FAFB" },
-  breakdownRow: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: "1px solid #F3F4F6" }
+const inputStyle = {
+  width: "100%",
+  padding: "10px 12px",
+  borderRadius: "9px",
+  border: "1px solid var(--border-color)",
+  background: "var(--bg-main)",
+  color: "var(--text-main)",
+  fontSize: "0.84rem",
+  fontFamily: "inherit",
 };
 
 export default ATSScore;

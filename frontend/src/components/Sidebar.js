@@ -54,7 +54,20 @@ const Sidebar = () => {
     <aside className={`rg-sidebar ${collapsed ? "collapsed" : ""}`}>
       <div>
         <div className="rg-sidebar-header">
-          <div className="rg-brand">
+          <div
+            className="rg-brand"
+            onClick={() => navigate("/dashboard")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/dashboard");
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            title="Go to Home / Dashboard"
+            style={{ cursor: "pointer" }}
+          >
             <div className="rg-brand-icon">RG</div>
             {!collapsed && (
               <div className="rg-brand-text">
@@ -64,8 +77,12 @@ const Sidebar = () => {
             )}
           </div>
           <button
+            type="button"
             className="rg-collapse-btn"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCollapsed(!collapsed);
+            }}
             title={collapsed ? "Expand Sidebar" : "Collapse Sidebar"}
           >
             {collapsed ? <FiChevronRight /> : <FiChevronLeft />}

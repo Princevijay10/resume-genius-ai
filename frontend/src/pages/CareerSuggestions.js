@@ -1,150 +1,226 @@
-import React, { useEffect, useState } from 'react';
-import Layout from '../components/Layout';
-import api from '../services/api';
+import React, { useState, useMemo } from "react";
+import { FiCompass, FiCheckCircle, FiCircle, FiTrendingUp, FiTarget } from "react-icons/fi";
+import { useTheme } from "../context/ThemeContext";
 
-function CareerSuggestions() {
-  const [profile, setProfile] = useState({ name: '', skills: '', education: '', experience: '' });
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+const ROADMAP_TRACKS = {
+  "Full Stack Developer": [
+    {
+      phase: "Phase 1 (Days 1–30): Core Architecture & TypeScript",
+      tasks: [
+        "Master TypeScript interfaces, generics, and strict API response typing",
+        "Build reusable React custom hooks and state management patterns",
+        "Optimize REST API error handling, rate limiting, and JWT refresh tokens",
+      ],
+    },
+    {
+      phase: "Phase 2 (Days 31–60): Databases, Caching & Cloud Deployment",
+      tasks: [
+        "Implement database indexing & query optimization in MySQL / MongoDB / PostgreSQL",
+        "Add Redis caching layer for high-frequency endpoints",
+        "Containerize frontend + backend with Docker and deploy CI/CD via GitHub Actions",
+      ],
+    },
+    {
+      phase: "Phase 3 (Days 61–90): System Design & Portfolio Proof",
+      tasks: [
+        "Quantify impact metrics (latency %, user volume, uptime) on every resume bullet",
+        "Publish 2 live full-stack case studies with architecture diagrams on GitHub",
+        "Complete 15 mock system-design & behavioral interview rounds",
+      ],
+    },
+  ],
+  "AI & Automation Engineer": [
+    {
+      phase: "Phase 1 (Days 1–30): LLM APIs & Prompt Pipelines",
+      tasks: [
+        "Build structured JSON output pipelines using Gemini / OpenAI APIs",
+        "Implement streaming responses and token cost tracking in Node.js",
+        "Add multi-provider fallback & retry logic for production reliability",
+      ],
+    },
+    {
+      phase: "Phase 2 (Days 31–60): RAG, Embeddings & Media Processing",
+      tasks: [
+        "Build document chunking and semantic search over PDFs/resumes",
+        "Integrate FFmpeg / audio / document processing queues",
+        "Add strict input sanitization and file magic-byte security guards",
+      ],
+    },
+    {
+      phase: "Phase 3 (Days 61–90): SaaS Launch & Recruiter Positioning",
+      tasks: [
+        "Deploy full SaaS demo with analytics dashboard and user auth",
+        "Write technical breakdown posts showcasing real benchmark numbers",
+        "Target AI Product Engineer & Full Stack AI Developer roles",
+      ],
+    },
+  ],
+};
 
-  const loadProfile = async () => {
+const CareerSuggestions = () => {
+  const { showToast } = useTheme();
+  const [selectedTrack, setSelectedTrack] = useState("Full Stack Developer");
+  const [completed, setCompleted] = useState(() => {
     try {
-      const resumes = await api.getMyResumes();
-      if (resumes[0]) {
-        setProfile({
-          name: resumes[0].name || '',
-          skills: resumes[0].skills || '',
-          education: resumes[0].education || '',
-          experience: resumes[0].experience || '',
-        });
-      }
-    } catch { /* ignore if no resumes */ }
-  };
-
-  useEffect(() => { loadProfile(); }, []);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.getCareerSuggestions(profile);
-      setResult(data);
-    } catch (err) {
-      setError(err.message || 'Failed to get career suggestions.');
-    } finally {
-      setLoading(false);
+      return JSON.parse(localStorage.getItem("rg_roadmap_done") || "{}");
+    } catch {
+      return {};
     }
+  });
+
+  const resumeInfo = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const phases = ROADMAP_TRACKS[selectedTrack] || ROADMAP_TRACKS["Full Stack Developer"];
+
+  const toggleTask = (key) => {
+    const next = { ...completed, [key]: !completed[key] };
+    setCompleted(next);
+    localStorage.setItem("rg_roadmap_done", JSON.stringify(next));
+    if (next[key]) showToast("Milestone completed!");
   };
+
+  const totalTasks = phases.reduce((acc, p) => acc + p.tasks.length, 0);
+  const doneTasks = phases.reduce(
+    (acc, p, pi) => acc + p.tasks.filter((_, ti) => completed[`${selectedTrack}_${pi}_${ti}`]).length,
+    0
+  );
+  const progressPercent = Math.round((doneTasks / totalTasks) * 100);
 
   return (
-    <Layout>
-      <div style={styles.wrapper}>
-        <h2 style={styles.pageTitle}>🤖 AI Career Suggestions</h2>
-        <p style={styles.pageSubtitle}>Get personalized career paths and skills recommendations based on your profile</p>
-
-        <div style={styles.card}>
-          <h3 style={styles.cardTitle}>Your Profile</h3>
-          <form onSubmit={submit} style={styles.form}>
-            <input
-              placeholder="Your Name"
-              value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              style={styles.input}
-            />
-            <textarea
-              placeholder="Skills (comma separated) e.g. React, Python, Machine Learning"
-              value={profile.skills}
-              onChange={(e) => setProfile({ ...profile, skills: e.target.value })}
-              rows={3}
-              style={styles.textarea}
-            />
-            <textarea
-              placeholder="Education e.g. B.Tech Computer Science, XYZ University 2023"
-              value={profile.education}
-              onChange={(e) => setProfile({ ...profile, education: e.target.value })}
-              rows={2}
-              style={styles.textarea}
-            />
-            <textarea
-              placeholder="Experience e.g. 2 years as Software Developer at ABC Corp"
-              value={profile.experience}
-              onChange={(e) => setProfile({ ...profile, experience: e.target.value })}
-              rows={3}
-              style={styles.textarea}
-            />
-            <button type="submit" style={{ ...styles.primaryBtn, opacity: loading ? 0.7 : 1 }} disabled={loading}>
-              {loading ? '🤖 Analyzing with AI...' : '🚀 Get AI Career Suggestions'}
-            </button>
-          </form>
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+      <div
+        style={{
+          background: "var(--bg-card)",
+          border: "1px solid var(--border-color)",
+          borderRadius: "14px",
+          padding: "22px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "14px",
+        }}
+      >
+        <div>
+          <h2 style={{ fontSize: "1.25rem", fontWeight: 800 }}>
+            <FiCompass style={{ verticalAlign: "middle", marginRight: "8px", color: "var(--primary)" }} />
+            90-Day AI Career Roadmap
+          </h2>
+          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+            Tailored for {resumeInfo?.fullName || "your profile"} ({resumeInfo?.jobTitle || "Software & Web Developer"})
+          </p>
         </div>
 
-        {error && <div style={styles.errorMsg}>⚠️ {error}</div>}
-
-        {result && (
-          <div style={styles.resultsWrapper}>
-            {/* Career Paths */}
-            {result.careerPaths && result.careerPaths.length > 0 && (
-              <div style={styles.card}>
-                <h3 style={styles.cardTitle}>🎯 Recommended Career Paths</h3>
-                <div style={styles.careerGrid}>
-                  {result.careerPaths.map((c, i) => (
-                    <div key={i} style={styles.careerCard}>
-                      <div style={styles.careerHeader}>
-                        <h4 style={styles.careerTitle}>{c.title}</h4>
-                        <span style={styles.matchBadge}>{c.matchPercent}% fit</span>
-                      </div>
-                      <p style={styles.careerReason}>{c.reason}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Skills to Learn */}
-            {result.skillsToLearn && result.skillsToLearn.length > 0 && (
-              <div style={styles.card}>
-                <h3 style={styles.cardTitle}>📚 Skills to Learn Next</h3>
-                <div style={styles.skillsList}>
-                  {result.skillsToLearn.map((s, i) => (
-                    <div key={i} style={styles.skillItem}>
-                      <span style={styles.skillName}>{s.skill}</span>
-                      <span style={styles.skillReason}>{s.reason}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          {Object.keys(ROADMAP_TRACKS).map((track) => (
+            <button
+              key={track}
+              onClick={() => setSelectedTrack(track)}
+              style={{
+                padding: "9px 14px",
+                borderRadius: "9px",
+                border: "1px solid var(--border-color)",
+                background: selectedTrack === track ? "var(--primary)" : "var(--bg-main)",
+                color: selectedTrack === track ? "#ffffff" : "var(--text-main)",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {track}
+            </button>
+          ))}
+        </div>
       </div>
-    </Layout>
-  );
-}
 
-const styles = {
-  wrapper: { fontFamily: 'Arial, sans-serif', padding: '4px' },
-  pageTitle: { fontSize: '26px', fontWeight: '800', color: '#1F2937', margin: '0 0 6px' },
-  pageSubtitle: { fontSize: '14px', color: '#6B7280', margin: '0 0 20px' },
-  card: { background: '#fff', borderRadius: '16px', padding: '24px', boxShadow: '0 2px 12px rgba(0,0,0,0.06)', border: '1px solid #E5E7EB', marginBottom: '20px' },
-  cardTitle: { fontSize: '18px', fontWeight: '700', color: '#1F2937', margin: '0 0 16px' },
-  form: { display: 'flex', flexDirection: 'column', gap: '12px' },
-  input: { padding: '11px 14px', borderRadius: '8px', border: '1.5px solid #E5E7EB', fontSize: '14px', outline: 'none', width: '100%', boxSizing: 'border-box' },
-  textarea: { padding: '11px 14px', borderRadius: '8px', border: '1.5px solid #E5E7EB', fontSize: '14px', outline: 'none', resize: 'vertical', width: '100%', boxSizing: 'border-box', fontFamily: 'Arial' },
-  primaryBtn: { padding: '13px', background: 'linear-gradient(135deg,#4F46E5,#7c3aed)', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: '700', fontSize: '15px' },
-  errorMsg: { background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '10px', padding: '12px 16px', fontSize: '14px', marginBottom: '16px' },
-  resultsWrapper: { display: 'flex', flexDirection: 'column', gap: '0' },
-  careerGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '14px' },
-  careerCard: { background: '#F9FAFB', borderRadius: '12px', padding: '16px', border: '1px solid #E5E7EB' },
-  careerHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' },
-  careerTitle: { margin: 0, fontSize: '15px', fontWeight: '700', color: '#1F2937' },
-  matchBadge: { background: '#D1FAE5', color: '#065F46', padding: '3px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: '600', whiteSpace: 'nowrap', marginLeft: '8px' },
-  careerReason: { margin: 0, fontSize: '13px', color: '#6B7280', lineHeight: '1.5' },
-  skillsList: { display: 'flex', flexDirection: 'column', gap: '10px' },
-  skillItem: { display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '10px 14px', background: '#F9FAFB', borderRadius: '10px', border: '1px solid #E5E7EB' },
-  skillName: { fontWeight: '700', color: '#4F46E5', fontSize: '14px', minWidth: '120px', flexShrink: 0 },
-  skillReason: { fontSize: '13px', color: '#6B7280', lineHeight: '1.5' },
+      {/* Progress Bar */}
+      <div
+        style={{
+          background: "var(--bg-card)",
+          border: "1px solid var(--border-color)",
+          borderRadius: "14px",
+          padding: "18px 22px",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", fontSize: "0.86rem" }}>
+          <strong>
+            <FiTrendingUp style={{ verticalAlign: "middle", marginRight: "6px", color: "var(--primary)" }} />
+            Track Completion ({doneTasks}/{totalTasks} Milestones)
+          </strong>
+          <strong style={{ color: "var(--primary)" }}>{progressPercent}%</strong>
+        </div>
+        <div style={{ height: "9px", borderRadius: "99px", background: "var(--bg-subtle)", overflow: "hidden" }}>
+          <div
+            style={{
+              height: "100%",
+              width: `${progressPercent}%`,
+              background: "var(--primary)",
+              transition: "width 0.25s ease",
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Phases */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "16px" }}>
+        {phases.map((phaseObj, pi) => (
+          <div
+            key={phaseObj.phase}
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border-color)",
+              borderRadius: "14px",
+              padding: "20px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--primary)", fontWeight: 700, fontSize: "0.94rem" }}>
+              <FiTarget /> {phaseObj.phase}
+            </div>
+
+            {phaseObj.tasks.map((task, ti) => {
+              const key = `${selectedTrack}_${pi}_${ti}`;
+              const isDone = Boolean(completed[key]);
+              return (
+                <div
+                  key={key}
+                  onClick={() => toggleTask(key)}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "10px",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "var(--bg-main)",
+                    border: "1px solid var(--border-color)",
+                    cursor: "pointer",
+                    fontSize: "0.83rem",
+                    textDecoration: isDone ? "line-through" : "none",
+                    opacity: isDone ? 0.72 : 1,
+                  }}
+                >
+                  {isDone ? (
+                    <FiCheckCircle style={{ color: "var(--primary)", marginTop: "2px", flexShrink: 0 }} />
+                  ) : (
+                    <FiCircle style={{ color: "var(--text-muted)", marginTop: "2px", flexShrink: 0 }} />
+                  )}
+                  <span>{task}</span>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 export default CareerSuggestions;
