@@ -24,7 +24,9 @@ export const AuthProvider = ({ children }) => {
     return GUEST_USER;
   });
 
-  const [token, setToken] = useState(() => localStorage.getItem("rg_token") || "");
+  const [token, setToken] = useState(
+    () => localStorage.getItem("rg_token") || localStorage.getItem("token") || ""
+  );
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -35,12 +37,20 @@ export const AuthProvider = ({ children }) => {
   }, [user]);
 
   const login = (userData, authToken) => {
-    const loggedInUser = { ...userData, isGuest: false };
+    const isAdmin =
+      Boolean(userData?.isAdmin) || userData?.role === "admin";
+    const loggedInUser = {
+      ...userData,
+      isAdmin,
+      isGuest: false,
+    };
     setUser(loggedInUser);
     if (authToken) {
       setToken(authToken);
       localStorage.setItem("rg_token", authToken);
+      localStorage.setItem("token", authToken);
     }
+    window.dispatchEvent(new Event("rg_notif_updated"));
   };
 
   const logout = () => {
@@ -49,6 +59,9 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem("rg_user");
     localStorage.removeItem("rg_token");
     localStorage.removeItem("token");
+    localStorage.removeItem("rg_notifications");
+    localStorage.removeItem("rg_notifications_guest");
+    window.dispatchEvent(new Event("rg_notif_updated"));
   };
 
   return (
@@ -58,8 +71,9 @@ export const AuthProvider = ({ children }) => {
         token,
         login,
         logout,
+        isAdmin: Boolean(user?.isAdmin || user?.role === "admin"),
         isGuest: Boolean(user?.isGuest),
-        isAuthenticated: Boolean(user && !user.isGuest),
+        isAuthenticated: Boolean(user && !user.isGuest && token),
       }}
     >
       {children}

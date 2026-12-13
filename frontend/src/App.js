@@ -6,7 +6,6 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/Layout";
 import ChatBot from "./components/ChatBot";
 
-import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -18,18 +17,11 @@ import ATSScore from "./pages/ATSScore";
 import JobResults from "./pages/JobResults";
 import CareerSuggestions from "./pages/CareerSuggestions";
 import InterviewPrep from "./pages/InterviewPrep";
+import Referrals from "./pages/Referrals";
 import Profile from "./pages/Profile";
+import Settings from "./pages/Settings";
 import Notifications from "./pages/Notifications";
 import AdminPanel from "./pages/AdminPanel";
-
-const ComingNextPlaceholder = ({ title }) => (
-  <div style={{ padding: "24px", background: "var(--bg-card)", borderRadius: "12px", border: "1px solid var(--border-color)" }}>
-    <h2>{title}</h2>
-    <p style={{ color: "var(--text-muted)", marginTop: "8px" }}>
-      Module scheduled in upcoming rebuild step.
-    </p>
-  </div>
-);
 
 function App() {
   return (
@@ -43,7 +35,7 @@ function App() {
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
 
-            {/* Protected Workspace Routes */}
+            {/* Open Workspace Routes (Available in Guest & Logged-in Mode) */}
             <Route
               path="/dashboard"
               element={
@@ -108,18 +100,20 @@ function App() {
                 </ProtectedRoute>
               }
             />
+
+            {/* Account-Only Routes (Sign In / Sign Up Required) */}
             <Route
               path="/referrals"
               element={
-                <ProtectedRoute>
-                  <Layout><ComingNextPlaceholder title="Refer & Earn" /></Layout>
+                <ProtectedRoute requireAuth>
+                  <Layout><Referrals /></Layout>
                 </ProtectedRoute>
               }
             />
             <Route
               path="/profile"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requireAuth>
                   <Layout><Profile /></Layout>
                 </ProtectedRoute>
               }
@@ -127,23 +121,25 @@ function App() {
             <Route
               path="/settings"
               element={
-                <ProtectedRoute>
-                  <Layout><ComingNextPlaceholder title="Workspace Settings" /></Layout>
+                <ProtectedRoute requireAuth>
+                  <Layout><Settings /></Layout>
                 </ProtectedRoute>
               }
             />
             <Route
               path="/notifications"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requireAuth>
                   <Layout><Notifications /></Layout>
                 </ProtectedRoute>
               }
             />
+
+            {/* Admin-Only Route */}
             <Route
               path="/admin"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requireAuth adminOnly>
                   <Layout><AdminPanel /></Layout>
                 </ProtectedRoute>
               }

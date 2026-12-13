@@ -23,7 +23,15 @@ if (!fs.existsSync("uploads")) {
 }
 
 app.use(cors());
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "10mb" }));
+
+app.get("/", (req, res) => {
+  res.json({
+    name: "ResumeGeniusAI API",
+    status: "running",
+    version: "1.0.0"
+  });
+});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/resume", resumeRoutes);
@@ -37,14 +45,8 @@ app.use("/api", protectedRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);
-  res.status(500).json({ message: err.message || "Internal server error" });
-});
-
-app.get("/", (req, res) => {
-  res.json({
-    name: "ResumGeniusAI API",
-    status: "running",
-    version: "1.0.0"
+  res.status(err.status || 500).json({
+    message: err.message || "Internal server error"
   });
 });
 

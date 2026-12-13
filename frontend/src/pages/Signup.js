@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
+import { useAuth } from "../context/AuthContext";
 
 const Signup = () => {
   const [fullName, setFullName] = useState("");
@@ -8,14 +9,20 @@ const Signup = () => {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const handleSignup = async (e) => {
     e.preventDefault();
     setLoading(true);
     try {
-      await api.signup({ name: fullName, email, password });
-      alert("Account created successfully! Please login.");
-      navigate("/login");
+      const data = await api.signup({ name: fullName, email, password });
+      if (data.token && data.user) {
+        login(data.user, data.token);
+        navigate("/dashboard");
+      } else {
+        alert("Account created successfully! Please login.");
+        navigate("/login");
+      }
     } catch (err) {
       alert(err.message || "Signup failed");
     } finally {

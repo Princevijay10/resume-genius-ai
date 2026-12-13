@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import Layout from "../components/Layout";
+import React, { useEffect, useState } from "react";
 import api from "../services/api";
 
 function AdminPanel() {
@@ -13,7 +12,7 @@ function AdminPanel() {
       const [s, u, r] = await Promise.all([
         api.getAdminStats(),
         api.getAdminUsers(),
-        api.getAdminResumes()
+        api.getAdminResumes(),
       ]);
       setStats(s);
       setUsers(u.users || []);
@@ -35,69 +34,73 @@ function AdminPanel() {
 
   if (error) {
     return (
-      <Layout title="Admin Panel">
-        <p className="error-msg">{error}</p>
-        <p className="muted">Set your email in ADMIN_EMAILS in backend .env</p>
-      </Layout>
+      <div style={cardStyle}>
+        <p style={{ color: "#dc2626", fontWeight: 600 }}>{error}</p>
+        <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: "6px" }}>
+          Set your email in ADMIN_EMAILS in backend .env
+        </p>
+      </div>
     );
   }
 
   return (
-    <Layout title="Admin Panel" subtitle="Users, resumes, and platform usage">
+    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+      <div>
+        <h2 style={{ fontSize: "1.4rem", fontWeight: 800 }}>Admin Panel</h2>
+        <p style={{ color: "var(--text-muted)", fontSize: "0.86rem" }}>
+          Platform users, saved resumes, and feature analytics
+        </p>
+      </div>
+
       {stats && (
-        <div className="stats-row">
-          <div className="card stat-card">
-            <h2>{stats.userCount}</h2>
-            <p>Total Users</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
+          <div style={cardStyle}>
+            <h2 style={{ fontSize: "1.6rem", fontWeight: 800 }}>{stats.userCount}</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Total Users</p>
           </div>
-          <div className="card stat-card">
-            <h2>{stats.resumeCount}</h2>
-            <p>Resumes Saved</p>
+          <div style={cardStyle}>
+            <h2 style={{ fontSize: "1.6rem", fontWeight: 800 }}>{stats.resumeCount}</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Resumes Saved</p>
           </div>
-          <div className="card stat-card">
-            <h2>{stats.totalActions}</h2>
-            <p>Tracked Actions</p>
+          <div style={cardStyle}>
+            <h2 style={{ fontSize: "1.6rem", fontWeight: 800 }}>{stats.totalActions}</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Tracked Actions</p>
           </div>
         </div>
       )}
 
-      {stats?.actionCounts && (
-        <section className="card">
-          <h2>Usage by Feature</h2>
-          <ul className="usage-list">
-            {Object.entries(stats.actionCounts).map(([action, count]) => (
-              <li key={action}>
-                <span>{action}</span>
-                <strong>{count}</strong>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Registered Users</h2>
-        <div className="table-wrap">
-          <table>
+      <section style={cardStyle}>
+        <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "12px" }}>Registered Users</h3>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
             <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Action</th>
+              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--border-color)" }}>
+                <th style={thStyle}>Name</th>
+                <th style={thStyle}>Email</th>
+                <th style={thStyle}>Role</th>
+                <th style={thStyle}>Action</th>
               </tr>
             </thead>
             <tbody>
               {users.map((u) => (
-                <tr key={u._id}>
-                  <td>{u.name}</td>
-                  <td>{u.email}</td>
-                  <td>{u.role}</td>
-                  <td>
+                <tr key={u._id} style={{ borderBottom: "1px solid var(--border-color)" }}>
+                  <td style={tdStyle}>{u.name}</td>
+                  <td style={tdStyle}>{u.email}</td>
+                  <td style={tdStyle}>{u.role}</td>
+                  <td style={tdStyle}>
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
                       onClick={() => deleteUser(u._id)}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: "7px",
+                        border: "1px solid #fecaca",
+                        background: "#fef2f2",
+                        color: "#dc2626",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
                     >
                       Delete
                     </button>
@@ -109,31 +112,41 @@ function AdminPanel() {
         </div>
       </section>
 
-      <section className="card">
-        <h2>Recent Resumes</h2>
-        <div className="table-wrap">
-          <table>
+      <section style={cardStyle}>
+        <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginBottom: "12px" }}>Recent Resumes</h3>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
             <thead>
-              <tr>
-                <th>Name</th>
-                <th>User</th>
-                <th>ATS Score</th>
+              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--border-color)" }}>
+                <th style={thStyle}>Resume Title</th>
+                <th style={thStyle}>User</th>
+                <th style={thStyle}>ATS Score</th>
               </tr>
             </thead>
             <tbody>
               {resumes.slice(0, 20).map((r) => (
-                <tr key={r._id}>
-                  <td>{r.name}</td>
-                  <td>{r.userId?.email || "—"}</td>
-                  <td>{r.atsScore ?? 0}%</td>
+                <tr key={r._id} style={{ borderBottom: "1px solid var(--border-color)" }}>
+                  <td style={tdStyle}>{r.title || r.name || "Untitled"}</td>
+                  <td style={tdStyle}>{r.userId?.email || "—"}</td>
+                  <td style={tdStyle}>{r.atsScore ?? 0}%</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
-    </Layout>
+    </div>
   );
 }
+
+const cardStyle = {
+  background: "var(--bg-card)",
+  border: "1px solid var(--border-color)",
+  borderRadius: "14px",
+  padding: "20px",
+};
+
+const thStyle = { padding: "10px 8px", color: "var(--text-muted)", fontWeight: 700 };
+const tdStyle = { padding: "10px 8px" };
 
 export default AdminPanel;

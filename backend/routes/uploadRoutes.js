@@ -1,19 +1,45 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
+const path = require("path");
 const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const mammoth = require("mammoth");
 const Tesseract = require("tesseract.js");
 
+const ALLOWED_EXTS = [".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png"];
+
 const upload = multer({
-  dest: "uploads/"
+  dest: "uploads/",
+  limits: { fileSize: 8 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (!ALLOWED_EXTS.includes(ext)) {
+      return cb(new Error("Unsupported file format. Only PDF, DOC, DOCX, JPG, and PNG are allowed."));
+    }
+    cb(null, true);
+  }
 });
 
 function removeUploadedFile(filePath) {
   if (filePath && fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);
   }
+}
+
+function hasValidMagicBytes(filePath, ext) {
+  const fd = fs.openSync(filePath, "r");
+  const buffer = Buffer.alloc(8);
+  fs.readSync(fd, buffer, 0, 8, 0);
+  fs.closeSync(fd);
+  const hex = buffer.toString("hex").toUpperCase();
+
+  if (ext === "pdf") return hex.startsWith("25504446");
+  if (ext === "docx") return hex.startsWith("504B0304");
+  if (ext === "doc") return hex.startsWith("D0CF11E0") || hex.startsWith("504B0304");
+  if (ext === "jpg" || ext === "jpeg") return hex.startsWith("FFD8FF");
+  if (ext === "png") return hex.startsWith("89504E47");
+  return false;
 }
 
 function cleanText(text = "") {
@@ -169,32 +195,26 @@ function extractSkills(text) {
 }
 
 function parseResume(text) {
-
   const clean = cleanText(text);
 
-  // ========================
-  // NAME
-  // ========================
-
   const email =
-    clean.match(
-      /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
-    )?.[0] || "";
-
-  // ========================
-  // PHONE
-  // ========================
+    clean.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || "";
 
   const phone =
-    clean.match(
-      /(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?)?\d{3,5}[\s-]?\d{4,6}/
-    )?.[0]?.trim() || "";
+    clean
+      .match(/(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?)?\d{3,5}[\s-]?\d{4,6}/)?.[0]
+      ?.trim() || "";
 
   const name = extractName(clean, email, phone);
 
   const summary =
-    extractSection(clean, ["PROFESSIONAL SUMMARY", "CAREER OBJECTIVE", "OBJECTIVE", "SUMMARY", "PROFILE"]) ||
-    extractInlineLabel(clean, ["OBJECTIVE", "SUMMARY"]);
+    extractSection(clean, [
+      "PROFESSIONAL SUMMARY",
+      "CAREER OBJECTIVE",
+      "OBJECTIVE",
+      "SUMMARY",
+      "PROFILE"
+    ]) || extractInlineLabel(clean, ["OBJECTIVE", "SUMMARY"]);
 
   const skills = extractSkills(clean);
 
@@ -216,6 +236,7 @@ function parseResume(text) {
 
   return {
     name,
+    fullName: name,
     email,
     phone,
     summary,
@@ -226,126 +247,77 @@ function parseResume(text) {
 }
 
 const handleResumeUpload = async (req, res) => {
-    try {
-      if (!req.file) {
-        return res.status(400).json({
-          message: "No file uploaded"
-        });
-      }
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: "No file uploaded" });
+    }
 
-      const filePath =
-        req.file.path;
+    const filePath = req.file.path;
+    const ext = path.extname(req.file.originalname || "").replace(".", "").toLowerCase();
 
-      const ext =
-        req.file.originalname
-          .split(".")
-          .pop()
-          .toLowerCase();
-
-      let extractedText = "";
-
-      // PDF
-      if (ext === "pdf") {
-        try {
-          const data =
-            await pdfParse(
-              fs.readFileSync(filePath)
-            );
-
-          extractedText =
-            data.text || "";
-        } catch (pdfErr) {
-          console.log("PDF text parse failed:", pdfErr.message);
-        }
-      }
-
-      // DOCX
-      else if (
-        ext === "docx" ||
-        ext === "doc"
-      ) {
-        const result =
-          await mammoth.extractRawText({
-            path: filePath
-          });
-
-        extractedText =
-          result.value;
-      }
-
-      // IMAGE OCR
-      else if (
-        [
-          "png",
-          "jpg",
-          "jpeg"
-        ].includes(ext)
-      ) {
-        const result =
-          await Tesseract.recognize(
-            filePath,
-            "eng"
-          );
-
-        extractedText =
-          result.data.text;
-      }
-
-      else {
-        return res.status(400).json({
-          message:
-            "Only PDF, DOC, DOCX, PNG, JPG supported"
-        });
-      }
-
-      extractedText =
-        cleanText(extractedText);
-
-      if (!extractedText || extractedText.length < 10) {
-        removeUploadedFile(filePath);
-        return res.status(422).json({
-          success: false,
-          message:
-            "Resume text could not be extracted. Please upload a text-based PDF, DOCX, JPG or PNG file."
-        });
-      }
-
-      const parsed =
-        parseResume(extractedText);
-
+    if (!hasValidMagicBytes(filePath, ext)) {
       removeUploadedFile(filePath);
-
-      res.json({
-        success: true,
-        message: "Resume parsed successfully",
-        extractedText,
-        parsedData: parsed,
-        extractedData: parsed,
-        parsed
-      });
-
-    } catch (err) {
-      console.log(err);
-      removeUploadedFile(req.file?.path);
-
-      res.status(500).json({
+      return res.status(400).json({
         success: false,
-        message:
-          err.message || "Resume parsing failed"
+        message: "Security check failed: File signature does not match a valid PDF, Word document, or image."
       });
     }
-  };
 
-router.post(
-  "/resume",
-  upload.single("resume"),
-  handleResumeUpload
-);
+    let extractedText = "";
 
-router.post(
-  "/extract",
-  upload.single("resume"),
-  handleResumeUpload
-);
+    if (ext === "pdf") {
+      try {
+        const data = await pdfParse(fs.readFileSync(filePath));
+        extractedText = data.text || "";
+      } catch (pdfErr) {
+        console.log("PDF text parse failed:", pdfErr.message);
+      }
+    } else if (ext === "docx" || ext === "doc") {
+      const result = await mammoth.extractRawText({ path: filePath });
+      extractedText = result.value || "";
+    } else if (["png", "jpg", "jpeg"].includes(ext)) {
+      const result = await Tesseract.recognize(filePath, "eng");
+      extractedText = result.data.text || "";
+    } else {
+      removeUploadedFile(filePath);
+      return res.status(400).json({
+        message: "Only PDF, DOC, DOCX, PNG, JPG supported"
+      });
+    }
+
+    extractedText = cleanText(extractedText);
+
+    if (!extractedText || extractedText.length < 10) {
+      removeUploadedFile(filePath);
+      return res.status(422).json({
+        success: false,
+        message: "Resume text could not be extracted. Please upload a text-based PDF, DOCX, JPG or PNG file."
+      });
+    }
+
+    const parsed = parseResume(extractedText);
+    removeUploadedFile(filePath);
+
+    res.json({
+      success: true,
+      message: "Resume parsed successfully",
+      extractedText,
+      parsedData: parsed,
+      extractedData: parsed,
+      parsed
+    });
+  } catch (err) {
+    console.log(err);
+    removeUploadedFile(req.file?.path);
+
+    res.status(500).json({
+      success: false,
+      message: err.message || "Resume parsing failed"
+    });
+  }
+};
+
+router.post("/resume", upload.single("resume"), handleResumeUpload);
+router.post("/extract", upload.single("resume"), handleResumeUpload);
 
 module.exports = router;

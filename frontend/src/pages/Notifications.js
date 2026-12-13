@@ -1,27 +1,39 @@
 import React, { useState, useEffect } from "react";
 import { FiBell, FiCheck, FiTrash2, FiInfo } from "react-icons/fi";
+import { useAuth } from "../context/AuthContext";
 
 const Notifications = () => {
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("rg_notifications") || "[]");
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
+  const { user, isGuest } = useAuth();
+  const notifStorageKey = isGuest
+    ? "rg_notifications_guest"
+    : `rg_notifications_${user?.id || user?._id || "member"}`;
+
+  const [items, setItems] = useState([]);
 
   useEffect(() => {
-    localStorage.setItem("rg_notifications", JSON.stringify(items));
-    window.dispatchEvent(new Event("rg_notif_updated"));
-  }, [items]);
+    try {
+      const saved = JSON.parse(localStorage.getItem(notifStorageKey) || "[]");
+      setItems(Array.isArray(saved) ? saved : []);
+    } catch {
+      setItems([]);
+    }
+  }, [notifStorageKey]);
+
+  const updateItems = (updater) => {
+    setItems((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      localStorage.setItem(notifStorageKey, JSON.stringify(next));
+      window.dispatchEvent(new Event("rg_notif_updated"));
+      return next;
+    });
+  };
 
   const markAllRead = () => {
-    setItems((prev) => prev.map((n) => ({ ...n, read: true })));
+    updateItems((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const clearAll = () => {
-    setItems([]);
+    updateItems([]);
   };
 
   return (

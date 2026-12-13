@@ -51,10 +51,14 @@ const Navbar = () => {
 
   const pageTitle = PAGE_TITLES[location.pathname] || "ResumeGeniusAI";
 
+  const notifStorageKey = isGuest
+    ? "rg_notifications_guest"
+    : `rg_notifications_${user?.id || user?._id || "member"}`;
+
   useEffect(() => {
     const syncNotifs = () => {
       try {
-        const list = JSON.parse(localStorage.getItem("rg_notifications") || "[]");
+        const list = JSON.parse(localStorage.getItem(notifStorageKey) || "[]");
         setNotifications(Array.isArray(list) ? list : []);
       } catch {
         setNotifications([]);
@@ -63,7 +67,7 @@ const Navbar = () => {
     syncNotifs();
     window.addEventListener("rg_notif_updated", syncNotifs);
     return () => window.removeEventListener("rg_notif_updated", syncNotifs);
-  }, []);
+  }, [notifStorageKey]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -83,7 +87,7 @@ const Navbar = () => {
   const handleMarkAllRead = () => {
     const updated = notifications.map((n) => ({ ...n, read: true }));
     setNotifications(updated);
-    localStorage.setItem("rg_notifications", JSON.stringify(updated));
+    localStorage.setItem(notifStorageKey, JSON.stringify(updated));
     window.dispatchEvent(new Event("rg_notif_updated"));
   };
 

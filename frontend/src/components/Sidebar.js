@@ -13,21 +13,32 @@ import {
   FiUser,
   FiSettings,
   FiShield,
+  FiLock,
   FiLogOut,
   FiChevronLeft,
   FiChevronRight,
 } from "react-icons/fi";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import "./Sidebar.css";
 
 const Sidebar = () => {
   const [collapsed, setCollapsed] = useState(false);
   const { user, isGuest, logout } = useAuth();
+  const { showToast } = useTheme();
   const navigate = useNavigate();
 
   const handleLogout = () => {
     logout();
     navigate("/dashboard");
+  };
+
+  const handleAccountNavClick = (e, item) => {
+    if (isGuest) {
+      e.preventDefault();
+      showToast(`Please Sign In or Create a Free Account to access ${item.label}.`);
+      navigate("/login", { state: { from: item.path } });
+    }
   };
 
   const mainMenu = [
@@ -135,13 +146,36 @@ const Sidebar = () => {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onClick={(e) => handleAccountNavClick(e, item)}
                   className={({ isActive }) =>
-                    `rg-nav-item ${isActive ? "active" : ""}`
+                    `rg-nav-item ${!isGuest && isActive ? "active" : ""}`
                   }
+                  style={isGuest ? { opacity: 0.78 } : undefined}
                 >
                   <span className="rg-nav-icon">{item.icon}</span>
-                  {!collapsed && <span>{item.label}</span>}
-                  {collapsed && <span className="rg-tooltip">{item.label}</span>}
+                  {!collapsed && (
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flex: 1,
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      {isGuest && (
+                        <FiLock
+                          style={{ fontSize: "0.78rem", opacity: 0.75 }}
+                          title="Sign in required"
+                        />
+                      )}
+                    </span>
+                  )}
+                  {collapsed && (
+                    <span className="rg-tooltip">
+                      {isGuest ? `${item.label} (Sign In Required)` : item.label}
+                    </span>
+                  )}
                 </NavLink>
               ))}
               {user?.isAdmin && (
@@ -166,9 +200,13 @@ const Sidebar = () => {
       <div className="rg-sidebar-footer">
         {!collapsed && (
           <div className="rg-pro-badge-card">
-            <div className="rg-pro-badge-title">AI Career Workspace</div>
+            <div className="rg-pro-badge-title">
+              {isGuest ? "Guest Workspace" : "AI Career Workspace"}
+            </div>
             <div className="rg-pro-badge-desc">
-              All ATS checks, templates & AI tools active on your account.
+              {isGuest
+                ? "Sign in or create a free account to unlock Profile, Settings & Cloud Sync."
+                : "All ATS checks, templates & AI tools active on your account."}
             </div>
           </div>
         )}

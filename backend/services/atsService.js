@@ -1,11 +1,28 @@
 const COMMON_KEYWORDS = [
   "javascript", "react", "node", "python", "sql", "java",
   "mongodb", "express", "api", "git", "agile", "html", "css",
-  "typescript", "docker", "aws", "rest", "redux", "spring"
+  "typescript", "docker", "aws", "rest", "redux", "php", "mysql"
 ];
 
-function parseSkillList(skillsText = "") {
-  return skillsText
+function normalizeToText(val) {
+  if (!val) return "";
+  if (typeof val === "string") return val;
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => (typeof item === "string" ? item : Object.values(item || {}).join(" ")))
+      .join(" ");
+  }
+  if (typeof val === "object") {
+    return Object.values(val).flat().join(" ");
+  }
+  return String(val);
+}
+
+function parseSkillList(skillsInput = "") {
+  if (Array.isArray(skillsInput)) {
+    return skillsInput.map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+  }
+  return String(skillsInput)
     .toLowerCase()
     .split(/[,;\n|]+/)
     .map((s) => s.trim())
@@ -13,17 +30,17 @@ function parseSkillList(skillsText = "") {
 }
 
 function calculateATSScore(resume = {}) {
-  const skillsText = resume.skills || "";
-  const educationText = resume.education || "";
-  const experienceText = resume.experience || "";
-  const skills = parseSkillList(skillsText);
+  const skillsText = normalizeToText(resume.skills);
+  const educationText = normalizeToText(resume.education);
+  const experienceText = normalizeToText(resume.experience);
+  const projectsText = normalizeToText(resume.projects);
+  const fullName = (resume.fullName || resume.name || "").trim();
+  const skills = parseSkillList(resume.skills);
   const feedback = [];
   let score = 0;
 
-  const keywordMatches = COMMON_KEYWORDS.filter((kw) =>
-    skillsText.toLowerCase().includes(kw) ||
-    experienceText.toLowerCase().includes(kw)
-  );
+  const combinedCorpus = `${skillsText} ${experienceText} ${projectsText}`.toLowerCase();
+  const keywordMatches = COMMON_KEYWORDS.filter((kw) => combinedCorpus.includes(kw));
   const keywordScore = Math.min(35, keywordMatches.length * 5);
   score += keywordScore;
   if (keywordMatches.length < 3) {
@@ -42,16 +59,16 @@ function calculateATSScore(resume = {}) {
   if (educationText.trim().length > 15) score += 15;
   else feedback.push("Add degree, institution, and year in Education");
 
-  if (experienceText.trim().length > 30) score += 10;
+  if (experienceText.trim().length > 30 || projectsText.trim().length > 30) score += 10;
   else feedback.push("Describe projects or work experience with bullet points");
 
-  if (resume.name?.trim()) score += 5;
+  if (fullName) score += 5;
   else feedback.push("Add your full name at the top");
 
   if (resume.email?.trim()) score += 5;
   else feedback.push("Include a professional email address");
 
-  const summaryLen = (resume.summary || "").length;
+  const summaryLen = (resume.summary || "").trim().length;
   if (summaryLen > 50) score += 10;
   else feedback.push("Add a 2–3 line professional summary");
 
@@ -72,8 +89,8 @@ function calculateATSScore(resume = {}) {
       keywords: keywordScore,
       skills: skills.length >= 8 ? 20 : skills.length >= 4 ? 12 : 5,
       education: educationText.trim().length > 15 ? 15 : 0,
-      experience: experienceText.trim().length > 30 ? 10 : 0,
-      contact: (resume.name ? 5 : 0) + (resume.email ? 5 : 0),
+      experience: experienceText.trim().length > 30 || projectsText.trim().length > 30 ? 10 : 0,
+      contact: (fullName ? 5 : 0) + (resume.email ? 5 : 0),
       summary: summaryLen > 50 ? 10 : 0
     },
     matchedKeywords: keywordMatches

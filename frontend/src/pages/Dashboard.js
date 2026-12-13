@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiPlusCircle,
@@ -17,6 +17,7 @@ import {
 } from "react-icons/fi";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 import "./Dashboard.css";
 
 const CURATED_ROLES = [
@@ -94,7 +95,6 @@ const CURATED_ROLES = [
   },
 ];
 
-// Synced with Templates.jsx catalog
 const FEATURED_TEMPLATES = [
   { id: "modern-emerald", name: "Modern Emerald Split", tag: "Modern", accent: "#0b3b36", layout: "split" },
   { id: "executive-navy", name: "Executive Navy Pro", tag: "Executive", accent: "#1e3a8a", layout: "split" },
@@ -103,66 +103,111 @@ const FEATURED_TEMPLATES = [
 ];
 
 const Dashboard = () => {
-  const { user, isGuest } = useAuth();
+  const { user, isGuest, isAuthenticated } = useAuth();
   const { showToast } = useTheme();
   const navigate = useNavigate();
 
   const [activeFilter, setActiveFilter] = useState("All");
   const [jobSearch, setJobSearch] = useState("");
+  const [cloudResumes, setCloudResumes] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated) {
+      setCloudResumes([]);
+      return;
+    }
+
+    api
+      .getMyResumes()
+      .then((resumes) => {
+        if (active && Array.isArray(resumes)) {
+          setCloudResumes(
+            resumes.map((r) => ({
+              id: r._id,
+              title: r.title || r.fullName || "Untitled Resume",
+              updatedAt: r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : "Recently",
+              atsScore: r.atsScore || 0,
+              data: r,
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setCloudResumes([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.id]);
 
   const savedResumes = useMemo(() => {
-    try {
-      const list = JSON.parse(localStorage.getItem("rg_resumes") || "[]");
-      const draft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
-      if (Array.isArray(list) && list.length > 0) return list;
-      if (draft && (draft.fullName || draft.skills?.length)) {
-        return [{ id: "draft-1", title: draft.title || "Current Workspace Draft", updatedAt: "Today", data: draft }];
+    if (isGuest) {
+      try {
+        const guestList = JSON.parse(localStorage.getItem("rg_guest_resumes") || "[]");
+        return Array.isArray(guestList) ? guestList : [];
+      } catch {
+        return [];
       }
-      return [];
+    }
+
+    if (cloudResumes.length > 0) return cloudResumes;
+
+    try {
+      const userKey = user?.id ? `rg_resumes_${user.id}` : "rg_resumes";
+      const list = JSON.parse(localStorage.getItem(userKey) || "[]");
+      return Array.isArray(list) ? list : [];
     } catch {
       return [];
     }
-  }, []);
+  }, [isGuest, cloudResumes, user?.id]);
 
   const primaryResume = savedResumes[0]?.data || null;
 
   const readiness = useMemo(() => {
-  if (!primaryResume) {
-    return { percent: 0, personal: false, experience: false, skills: false, education: false, atsScore: 0 };
-  }
-  const personal = Boolean(primaryResume.fullName && primaryResume.email);
-  const experience = Array.isArray(primaryResume.experience) && primaryResume.experience.length > 0;
-  const skills = Array.isArray(primaryResume.skills) && primaryResume.skills.length >= 3;
-  const education = Array.isArray(primaryResume.education) && primaryResume.education.length > 0;
+    if (!primaryResume) {
+      return { percent: 0, personal: false, experience: false, skills: false, education: false, atsScore: 0 };
+    }
+    const personal = Boolean((primaryResume.fullName || primaryResume.name) && primaryResume.email);
+    const experience = Array.isArray(primaryResume.experience) && primaryResume.experience.length > 0;
+    const skillsArr = Array.isArray(primaryResume.skills)
+      ? primaryResume.skills
+      : String(primaryResume.skills || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const skills = skillsArr.length >= 3;
+    const education = Array.isArray(primaryResume.education) && primaryResume.education.length > 0;
 
-  const checks = [personal, experience, skills, education];
-  const doneCount = checks.filter(Boolean).length;
-  const percent = Math.round((doneCount / checks.length) * 100);
+    const checks = [personal, experience, skills, education];
+    const doneCount = checks.filter(Boolean).length;
+    const percent = Math.round((doneCount / checks.length) * 100);
 
-  // Use actual last ATS Insights scan score if available, else compute dynamically
-  const storedAts = Number(localStorage.getItem("rg_latest_ats_score"));
-  let atsScore = 0;
-  if (!Number.isNaN(storedAts) && storedAts > 0) {
-    atsScore = storedAts;
-  } else {
-    if (personal) atsScore += 18;
-    if (primaryResume.linkedin || primaryResume.github) atsScore += 8;
-    if ((primaryResume.summary || "").trim().length >= 50) atsScore += 15;
-    if ((primaryResume.skills || []).length >= 8) atsScore += 20;
-    else if ((primaryResume.skills || []).length >= 3) atsScore += 12;
-    if (experience) atsScore += 17;
-    if ((primaryResume.projects || []).length > 0) atsScore += 12;
-    if (education) atsScore += 10;
-  }
+    let atsScore = Number(savedResumes[0]?.atsScore || primaryResume.atsScore || 0);
+    if (!atsScore) {
+      if (personal) atsScore += 18;
+      if (primaryResume.linkedin || primaryResume.github) atsScore += 8;
+      if ((primaryResume.summary || "").trim().length >= 50) atsScore += 15;
+      if (skillsArr.length >= 8) atsScore += 20;
+      else if (skillsArr.length >= 3) atsScore += 12;
+      if (experience) atsScore += 17;
+      if ((primaryResume.projects || []).length > 0) atsScore += 12;
+      if (education) atsScore += 10;
+    }
 
-  return { percent, personal, experience, skills, education, atsScore };
-}, [primaryResume]);
+    return { percent, personal, experience, skills, education, atsScore };
+  }, [primaryResume, savedResumes]);
+
+  const primarySkills = useMemo(() => {
+    if (!primaryResume?.skills) return [];
+    return Array.isArray(primaryResume.skills)
+      ? primaryResume.skills
+      : String(primaryResume.skills).split(",").map((s) => s.trim()).filter(Boolean);
+  }, [primaryResume]);
 
   const computedJobs = useMemo(() => {
-    const userSkills = (primaryResume?.skills || []).map((s) => s.toLowerCase().trim());
+    const userSkills = primarySkills.map((s) => s.toLowerCase().trim());
 
     return CURATED_ROLES.map((job) => {
-      if (userSkills.length === 0) return { ...job, matchPercent: 72 };
+      if (userSkills.length === 0) return { ...job, matchPercent: 70 };
       const matched = job.skills.filter((sk) =>
         userSkills.some((u) => u.includes(sk.toLowerCase()) || sk.toLowerCase().includes(u))
       );
@@ -170,7 +215,7 @@ const Dashboard = () => {
       const matchPercent = Math.min(98, Math.round(62 + ratio * 36));
       return { ...job, matchPercent };
     });
-  }, [primaryResume]);
+  }, [primarySkills]);
 
   const filteredJobs = useMemo(() => {
     return computedJobs.filter((job) => {
@@ -192,7 +237,13 @@ const Dashboard = () => {
     });
   }, [computedJobs, activeFilter, jobSearch]);
 
-  const firstName = isGuest ? "there" : (user?.name || "Member").split(" ")[0];
+  const displayName = isGuest
+    ? "Guest"
+    : typeof user?.name === "string" && user.name.trim()
+    ? user.name.trim().split(" ")[0]
+    : typeof user?.email === "string"
+    ? user.email.split("@")[0]
+    : "Member";
 
   return (
     <div className="rg-dash">
@@ -202,7 +253,7 @@ const Dashboard = () => {
           <div className="rg-hero-pill">
             <FiZap /> AI Resume & Career Studio
           </div>
-          <h2>Welcome back, {firstName}!</h2>
+          <h2>Welcome back, {displayName}!</h2>
           <p>
             Build ATS-friendly resumes with live split preview, analyze keyword gaps, and match your skills against live roles across India.
           </p>
@@ -286,8 +337,8 @@ const Dashboard = () => {
               <span className="rg-tag-pill">Skill-Matched</span>
             </div>
             <p className="rg-section-desc">
-              {primaryResume?.skills?.length
-                ? `Matching against ${primaryResume.skills.length} skills from your resume.`
+              {primarySkills.length
+                ? `Matching against ${primarySkills.length} skills from your resume.`
                 : "Add skills in Resume Builder to personalize match percentages automatically."}
             </p>
           </div>
@@ -464,7 +515,7 @@ const Dashboard = () => {
         </div>
       </section>
 
-      {/* 5. Popular ATS-Optimized Templates Strip (Synced with Templates.jsx) */}
+      {/* 5. Popular ATS-Optimized Templates Strip */}
       <section className="rg-section-card">
         <div className="rg-section-header">
           <div>

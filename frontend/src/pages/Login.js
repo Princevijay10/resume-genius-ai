@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -9,15 +9,15 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
-
+  const location = useLocation();
+  const redirectTo = location.state?.from || "/dashboard";
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
     try {
       const data = await api.login({ email, password });
-      login(data.token, data.user);
-      localStorage.setItem("user", JSON.stringify(data.user));
-      navigate("/");
+      login(data.user, data.token);
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       alert(err.message || "Login failed");
     } finally {

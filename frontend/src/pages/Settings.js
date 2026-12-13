@@ -1,29 +1,43 @@
 import React from "react";
 import { FiSettings, FiMoon, FiSun, FiDownload, FiTrash2 } from "react-icons/fi";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 
 const Settings = () => {
-  const { darkMode, toggleDarkMode, showToast } = useTheme();
+  const { user, isGuest, isAuthenticated } = useAuth();
+  const { theme, toggleTheme, showToast } = useTheme();
 
-  const handleExportBackup = () => {
-    const payload = {
-      draftResume: JSON.parse(localStorage.getItem("rg_draft_resume") || "null"),
-      savedResumes: JSON.parse(localStorage.getItem("rg_resumes") || "[]"),
-      latestAtsScore: localStorage.getItem("rg_latest_ats_score") || "",
-      exportedAt: new Date().toISOString(),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "ResumeGeniusAI_Workspace_Backup.json";
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("Workspace backup downloaded!");
+  const userId = user?.id || user?._id || "member";
+  const draftStorageKey = isGuest ? "rg_draft_guest" : `rg_draft_${userId}`;
+
+  const handleExportBackup = async () => {
+    try {
+      let cloudResumes = [];
+      if (isAuthenticated) {
+        cloudResumes = await api.getMyResumes().catch(() => []);
+      }
+      const payload = {
+        account: isGuest ? { mode: "Guest" } : { name: user?.name, email: user?.email },
+        activeDraft: JSON.parse(localStorage.getItem(draftStorageKey) || "null"),
+        cloudResumes,
+        exportedAt: new Date().toISOString(),
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ResumeGeniusAI_Workspace_Backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Workspace backup downloaded!");
+    } catch {
+      showToast("Failed to export workspace backup.");
+    }
   };
 
   const handleClearDraft = () => {
-    localStorage.removeItem("rg_draft_resume");
+    localStorage.removeItem(draftStorageKey);
     localStorage.removeItem("rg_latest_ats_score");
     showToast("Active draft cleared. Reloading...");
     setTimeout(() => window.location.reload(), 600);
@@ -37,7 +51,7 @@ const Settings = () => {
           Workspace Settings
         </h2>
         <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-          Manage appearance, local resume backups, and draft storage
+          Manage appearance, cloud resume backups, and draft storage
         </p>
       </div>
 
@@ -48,8 +62,9 @@ const Settings = () => {
             Switch between Light and Dark studio mode
           </span>
         </div>
-        <button onClick={toggleDarkMode} style={btnStyle}>
-          {darkMode ? <FiSun /> : <FiMoon />} {darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+        <button onClick={toggleTheme} style={btnStyle}>
+          {theme === "dark" ? <FiSun /> : <FiMoon />}
+          {theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
         </button>
       </div>
 
@@ -57,7 +72,7 @@ const Settings = () => {
         <div>
           <strong style={{ display: "block", fontSize: "0.95rem" }}>Export Workspace Backup</strong>
           <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-            Download all saved resumes and ATS scores as a JSON backup file
+            Download all saved cloud resumes and active drafts as a JSON backup file
           </span>
         </div>
         <button onClick={handleExportBackup} style={btnStyle}>

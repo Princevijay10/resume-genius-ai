@@ -1,259 +1,372 @@
-import React, { useState, useMemo } from "react";
-import { FiMic, FiZap, FiCheckCircle, FiRefreshCw } from "react-icons/fi";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  FiBriefcase,
+  FiSearch,
+  FiMapPin,
+  FiZap,
+  FiExternalLink,
+  FiCheckCircle,
+} from "react-icons/fi";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 
-const QUESTION_BANK = {
-  React: [
-    "How do you prevent unnecessary re-renders in a large React dashboard?",
-    "Explain the difference between useMemo, useCallback, and React.memo with a real project example.",
-    "How do you handle client-side file parsing or heavy operations without freezing the React UI?",
-  ],
-  "Node.js": [
-    "How does the Node.js event loop handle concurrent API requests, and when would you offload work?",
-    "Explain how you secure file uploads and REST endpoints against malicious payloads.",
-    "How do you structure error handling and JWT authentication in an Express.js application?",
-  ],
-  Database: [
-    "When would you choose MySQL/PostgreSQL over MongoDB, and how do indexes speed up queries?",
-    "How do you design schemas for user resumes, versions, and audit logs?",
-  ],
-  PHP: [
-    "How do you prevent SQL injection and XSS attacks in a PHP & MySQL web portal?",
-    "Explain session management and role-based access control (Admin vs Student/Client) in PHP.",
-  ],
-  Behavioral: [
-    "Walk me through your most complex project—what architecture decisions did you make and why?",
-    "Tell me about a production bug or deployment failure you debugged under time pressure.",
-  ],
-};
-
-const InterviewPrep = () => {
+const JobResults = () => {
+  const { user, isGuest, isAuthenticated } = useAuth();
   const { showToast } = useTheme();
-  const [category, setCategory] = useState("React");
-  const [qIndex, setQIndex] = useState(0);
-  const [answer, setAnswer] = useState("");
-  const [feedback, setFeedback] = useState(null);
+  const navigate = useNavigate();
+
+  const userId = user?.id || user?._id || "member";
+  const draftStorageKey = isGuest ? "rg_draft_guest" : `rg_draft_${userId}`;
+
+  const [search, setSearch] = useState("");
+  const [modeFilter, setModeFilter] = useState("All");
+  const [jobs, setJobs] = useState([]);
+  const [detectedCategory, setDetectedCategory] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const activeDraft = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(draftStorageKey) || "null");
+    } catch {
+      return null;
+    }
+  }, [draftStorageKey]);
 
   const userSkills = useMemo(() => {
-    try {
-      const draft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
-      return Array.isArray(draft?.skills) ? draft.skills : [];
-    } catch {
-      return [];
-    }
-  }, []);
+    if (!activeDraft?.skills) return [];
+    return Array.isArray(activeDraft.skills)
+      ? activeDraft.skills
+      : String(activeDraft.skills).split(",").map((s) => s.trim()).filter(Boolean);
+  }, [activeDraft]);
 
-  const questions = QUESTION_BANK[category] || QUESTION_BANK.React;
-  const currentQuestion = questions[qIndex % questions.length];
+  const fetchMatchedJobs = useCallback(
+    async (notify = false) => {
+      if (!isAuthenticated) {
+        setJobs([
+          {
+            id: "g1",
+            title: "Full Stack Web Developer (MERN)",
+            company: "TechNova Solutions",
+            location: "Bengaluru, Karnataka",
+            salary: "₹6.5L – ₹11.0L / year",
+            matchScore: 84,
+            selectionChance: 76,
+            requiredSkills: ["React", "Node.js", "MongoDB", "JavaScript", "REST API"],
+            matchedSkills: userSkills.slice(0, 3),
+          },
+          {
+            id: "g2",
+            title: "Frontend React.js Engineer",
+            company: "CloudScale India",
+            location: "Remote (India)",
+            salary: "₹5.5L – ₹9.5L / year",
+            matchScore: 80,
+            selectionChance: 72,
+            requiredSkills: ["React", "JavaScript", "HTML", "CSS", "Git"],
+            matchedSkills: userSkills.slice(0, 2),
+          },
+        ]);
+        if (notify) showToast("Sign in to unlock full live database job matching!");
+        return;
+      }
 
-  const evaluateAnswer = (e) => {
-    e.preventDefault();
-    const words = answer.trim().split(/\s+/).filter(Boolean).length;
-    if (words < 10) {
-      showToast("Write at least 2–3 sentences to get an AI evaluation.");
-      return;
-    }
+      setLoading(true);
+      try {
+        const res = await api.matchJobs({
+          skills: userSkills,
+          jobTitle: activeDraft?.jobTitle || "",
+          location: activeDraft?.city || "",
+        });
+        if (Array.isArray(res?.jobs)) {
+          setJobs(res.jobs);
+          setDetectedCategory(res.category || "");
+          if (notify) showToast(`Matched ${res.jobs.length} roles to your resume!`);
+        }
+      } catch (err) {
+        showToast(err?.message || "Job matching failed");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAuthenticated, userSkills, activeDraft?.jobTitle, activeDraft?.city, showToast]
+  );
 
-    let score = 55;
-    const tips = [];
-    if (words >= 35) {
-      score += 18;
-      tips.push("Strong explanation depth and clear structure.");
-    } else {
-      tips.push("Add a concrete example from one of your projects to make the answer memorable.");
-    }
+  useEffect(() => {
+    fetchMatchedJobs(false);
+  }, [fetchMatchedJobs]);
 
-    if (/(example|project|built|implemented|used|database|api|performance|security)/i.test(answer)) {
-      score += 15;
-      tips.push("Good use of practical technical terminology.");
-    } else {
-      tips.push("Mention specific tools, trade-offs, or architecture steps.");
-    }
+  const filteredJobs = useMemo(() => {
+    return jobs.filter((job) => {
+      const score = job.matchScore ?? job.matchPercent ?? 70;
+      const loc = (job.location || "").toLowerCase();
+      const matchesMode =
+        modeFilter === "All" ||
+        (modeFilter === "Remote" && loc.includes("remote")) ||
+        (modeFilter === "High" && score >= 75);
 
-    if (/\d+%|\d+/.test(answer)) {
-      score += 10;
-      tips.push("Quantified impact/numbers included — interviewers love measurable outcomes.");
-    } else {
-      tips.push("Include a metric (e.g., response time reduction, records handled) if applicable.");
-    }
+      const q = search.toLowerCase().trim();
+      const skillsArr = job.requiredSkills || job.skills || [];
+      const matchesSearch =
+        !q ||
+        (job.title || "").toLowerCase().includes(q) ||
+        (job.company || "").toLowerCase().includes(q) ||
+        loc.includes(q) ||
+        skillsArr.some((s) => s.toLowerCase().includes(q));
 
-    setFeedback({ score: Math.min(98, score), tips });
-  };
+      return matchesMode && matchesSearch;
+    });
+  }, [jobs, modeFilter, search]);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: "20px", alignItems: "start" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
       <div
         style={{
           background: "var(--bg-card)",
           border: "1px solid var(--border-color)",
           borderRadius: "14px",
-          padding: "24px",
+          padding: "22px",
           display: "flex",
-          flexDirection: "column",
-          gap: "16px",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "12px",
         }}
       >
         <div>
-          <h2 style={{ fontSize: "1.25rem", fontWeight: 800 }}>
-            <FiMic style={{ verticalAlign: "middle", marginRight: "8px", color: "var(--primary)" }} />
-            AI Mock Interview Studio
+          <h2 style={{ fontSize: "1.28rem", fontWeight: 800 }}>
+            <FiBriefcase style={{ verticalAlign: "middle", marginRight: "8px", color: "var(--primary)" }} />
+            Skill-Matched Job Opportunities
           </h2>
-          <p style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-            Practice role-specific technical & behavioral questions matched to your resume
+          <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "3px" }}>
+            {userSkills.length > 0
+              ? `Matched against ${userSkills.length} skills from your resume${
+                  detectedCategory ? ` • Domain: ${detectedCategory.toUpperCase()}` : ""
+                }`
+              : "Add skills in Resume Builder to personalize match percentages"}
           </p>
         </div>
 
+        <button
+          onClick={() => fetchMatchedJobs(true)}
+          disabled={loading}
+          style={{
+            padding: "10px 16px",
+            borderRadius: "10px",
+            border: "none",
+            background: "var(--primary)",
+            color: "#ffffff",
+            fontWeight: 700,
+            fontSize: "0.84rem",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "7px",
+            cursor: "pointer",
+          }}
+        >
+          <FiZap /> {loading ? "Matching Roles..." : "Refresh AI Matches"}
+        </button>
+      </div>
+
+      {/* Filter Bar */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "10px",
+        }}
+      >
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          {Object.keys(QUESTION_BANK).map((cat) => (
+          {[
+            { id: "All", label: `All Roles (${jobs.length})` },
+            { id: "High", label: "High Match (≥75%)" },
+            { id: "Remote", label: "Remote" },
+          ].map((tab) => (
             <button
-              key={cat}
-              onClick={() => {
-                setCategory(cat);
-                setQIndex(0);
-                setAnswer("");
-                setFeedback(null);
-              }}
+              key={tab.id}
+              onClick={() => setModeFilter(tab.id)}
               style={{
-                padding: "8px 13px",
+                padding: "8px 14px",
                 borderRadius: "9px",
                 border: "1px solid var(--border-color)",
-                background: category === cat ? "var(--primary)" : "var(--bg-main)",
-                color: category === cat ? "#ffffff" : "var(--text-main)",
-                fontSize: "0.8rem",
+                background: modeFilter === tab.id ? "var(--primary)" : "var(--bg-card)",
+                color: modeFilter === tab.id ? "#ffffff" : "var(--text-main)",
+                fontSize: "0.82rem",
                 fontWeight: 700,
                 cursor: "pointer",
               }}
             >
-              {cat}
+              {tab.label}
             </button>
           ))}
         </div>
 
         <div
           style={{
-            padding: "16px",
-            borderRadius: "12px",
-            background: "var(--primary-soft)",
-            border: "1px solid var(--primary)",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            background: "var(--bg-card)",
+            border: "1px solid var(--border-color)",
+            borderRadius: "9px",
+            padding: "8px 12px",
+            minWidth: "250px",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "var(--primary)" }}>
-              QUESTION {(qIndex % questions.length) + 1} OF {questions.length}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setQIndex((i) => i + 1);
-                setAnswer("");
-                setFeedback(null);
-              }}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--primary)",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-            >
-              <FiRefreshCw /> Next Question
-            </button>
-          </div>
-          <strong style={{ fontSize: "0.98rem", lineHeight: 1.45, display: "block" }}>{currentQuestion}</strong>
-        </div>
-
-        <form onSubmit={evaluateAnswer} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <textarea
-            rows="5"
-            placeholder="Type your structured answer here (Situation -> Technical Approach -> Result)..."
-            value={answer}
-            onChange={(e) => setAnswer(e.target.value)}
+          <FiSearch style={{ color: "var(--text-muted)" }} />
+          <input
+            type="text"
+            placeholder="Search role, company, skill, city..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
             style={{
-              width: "100%",
-              padding: "12px",
-              borderRadius: "10px",
-              border: "1px solid var(--border-color)",
-              background: "var(--bg-main)",
+              border: "none",
+              background: "transparent",
               color: "var(--text-main)",
-              fontSize: "0.86rem",
-              fontFamily: "inherit",
+              fontSize: "0.84rem",
+              outline: "none",
+              width: "100%",
             }}
           />
-          <button
-            type="submit"
-            style={{
-              padding: "12px",
-              borderRadius: "10px",
-              border: "none",
-              background: "var(--primary)",
-              color: "#ffffff",
-              fontSize: "0.9rem",
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "8px",
-              cursor: "pointer",
-            }}
-          >
-            <FiZap /> Evaluate My Answer
-          </button>
-        </form>
+        </div>
       </div>
 
+      {/* Job Cards */}
       <div
         style={{
-          background: "var(--bg-card)",
-          border: "1px solid var(--border-color)",
-          borderRadius: "14px",
-          padding: "24px",
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
+          gap: "16px",
         }}
       >
-        <h3 style={{ fontSize: "1.08rem", fontWeight: 700, marginBottom: "14px" }}>Answer Scorecard</h3>
-        {!feedback ? (
-          <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
-            Submit your response to receive an instant readiness score and STAR-method improvement tips.
-            {userSkills.length > 0 && ` Active resume skills detected: ${userSkills.slice(0, 6).join(", ")}.`}
-          </p>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        {filteredJobs.map((job, idx) => {
+          const score = job.matchScore ?? job.matchPercent ?? 70;
+          const skillsArr = job.requiredSkills || job.skills || [];
+          const matchedLower = (job.matchedSkills || []).map((m) => m.toLowerCase());
+
+          return (
             <div
+              key={job.id || job._id || idx}
               style={{
-                padding: "14px",
-                borderRadius: "10px",
-                background: "var(--primary-soft)",
-                color: "var(--primary)",
-                fontWeight: 800,
-                fontSize: "1.1rem",
+                background: "var(--bg-card)",
+                border: "1px solid var(--border-color)",
+                borderRadius: "14px",
+                padding: "20px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                gap: "14px",
               }}
             >
-              Response Strength: {feedback.score} / 100
-            </div>
-            {feedback.tips.map((t, idx) => (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>
+                    {job.type || job.category || "Full-Time"}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "0.75rem",
+                      fontWeight: 800,
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      background: "var(--primary-soft)",
+                      color: "var(--primary)",
+                    }}
+                  >
+                    {score}% Match
+                  </span>
+                </div>
+
+                <h3 style={{ fontSize: "1.04rem", fontWeight: 800, marginTop: "8px" }}>{job.title}</h3>
+                <p style={{ fontSize: "0.83rem", color: "var(--text-muted)", marginTop: "3px" }}>
+                  {job.company} • <FiMapPin style={{ verticalAlign: "middle" }} /> {job.location}
+                </p>
+                {job.salary && (
+                  <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--primary)", marginTop: "6px" }}>
+                    {job.salary}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
+                  {skillsArr.map((sk) => {
+                    const isMatched = matchedLower.some(
+                      (m) => m.includes(sk.toLowerCase()) || sk.toLowerCase().includes(m)
+                    );
+                    return (
+                      <span
+                        key={sk}
+                        style={{
+                          fontSize: "0.72rem",
+                          padding: "3px 8px",
+                          borderRadius: "6px",
+                          background: isMatched ? "var(--primary-soft)" : "var(--bg-main)",
+                          color: isMatched ? "var(--primary)" : "var(--text-main)",
+                          border: "1px solid var(--border-color)",
+                          fontWeight: isMatched ? 700 : 500,
+                        }}
+                      >
+                        {isMatched && <FiCheckCircle style={{ verticalAlign: "middle", marginRight: "3px" }} />}
+                        {sk}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {Array.isArray(job.skillGaps) && job.skillGaps.length > 0 && (
+                  <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>
+                    <strong>Skill boost:</strong> {job.skillGaps.slice(0, 3).join(", ")}
+                  </p>
+                )}
+              </div>
+
               <div
-                key={idx}
                 style={{
                   display: "flex",
-                  gap: "8px",
-                  fontSize: "0.83rem",
-                  padding: "10px",
-                  borderRadius: "9px",
-                  background: "var(--bg-main)",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  paddingTop: "12px",
+                  borderTop: "1px solid var(--border-color)",
                 }}
               >
-                <FiCheckCircle style={{ color: "var(--primary)", marginTop: "2px", flexShrink: 0 }} />
-                <span>{t}</span>
+                <small style={{ color: "var(--text-muted)", fontSize: "0.76rem" }}>
+                  {job.selectionChance ? `Shortlist odds: ~${job.selectionChance}%` : "Active Role"}
+                </small>
+                <button
+                  onClick={() =>
+                    navigate("/interview-prep", {
+                      state: {
+                        jobTitle: job.title,
+                        company: job.company,
+                        skills: skillsArr.join(", "),
+                      },
+                    })
+                  }
+                  style={{
+                    padding: "7px 12px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "var(--primary)",
+                    color: "#ffffff",
+                    fontSize: "0.79rem",
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Prep Interview <FiExternalLink />
+                </button>
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 };
 
-export default InterviewPrep;
+export default JobResults;

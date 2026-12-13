@@ -8,62 +8,123 @@ import {
   FiBarChart2,
   FiFileText,
 } from "react-icons/fi";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 
 const MyResumes = () => {
   const navigate = useNavigate();
+  const { user, isGuest, isAuthenticated } = useAuth();
   const { showToast } = useTheme();
   const [resumes, setResumes] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const userId = user?.id || user?._id || "member";
+  const draftStorageKey = isGuest ? "rg_draft_guest" : `rg_draft_${userId}`;
 
   useEffect(() => {
-    try {
-      const savedList = JSON.parse(localStorage.getItem("rg_resumes") || "[]");
-      const draft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
+    let active = true;
 
-      if (Array.isArray(savedList) && savedList.length > 0) {
-        setResumes(savedList);
-      } else if (draft && (draft.fullName || draft.skills?.length)) {
-        setResumes([
-          {
-            id: "draft_active",
-            title: draft.title || "Current Workspace Draft",
-            updatedAt: "Auto-saved",
-            data: draft,
-          },
-        ]);
+    const loadResumes = async () => {
+      if (isAuthenticated) {
+        setLoading(true);
+        try {
+          const list = await api.getMyResumes();
+          if (active && Array.isArray(list)) {
+            setResumes(
+              list.map((r) => ({
+                id: r._id,
+                title: r.title || r.fullName || "Untitled Resume",
+                updatedAt: r.updatedAt
+                  ? new Date(r.updatedAt).toLocaleDateString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })
+                  : "Recently",
+                data: r,
+              }))
+            );
+          }
+        } catch {
+          if (active) setResumes([]);
+        } finally {
+          if (active) setLoading(false);
+        }
       } else {
-        setResumes([]);
+        try {
+          const savedList = JSON.parse(localStorage.getItem("rg_guest_resumes") || "[]");
+          setResumes(Array.isArray(savedList) ? savedList : []);
+        } catch {
+          setResumes([]);
+        }
       }
-    } catch {
-      setResumes([]);
-    }
-  }, []);
+    };
 
-  const syncStorage = (nextList) => {
-    setResumes(nextList);
-    localStorage.setItem("rg_resumes", JSON.stringify(nextList));
-  };
+    loadResumes();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, isGuest, userId]);
 
   const handleEdit = (item) => {
-    localStorage.setItem("rg_draft_resume", JSON.stringify(item.data));
+    localStorage.setItem(draftStorageKey, JSON.stringify(item.data));
     navigate("/resume-builder");
   };
 
-  const handleDuplicate = (item) => {
-    const copy = {
-      id: `res_${Date.now()}`,
-      title: `${item.title} (Copy)`,
-      updatedAt: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
-      data: { ...item.data, id: `res_${Date.now()}`, title: `${item.title} (Copy)` },
-    };
-    syncStorage([copy, ...resumes]);
-    showToast("Resume duplicated");
+  const handleDuplicate = async (item) => {
+    try {
+      if (isAuthenticated) {
+        const { _id, id, createdAt, updatedAt, ...rest } = item.data;
+        const created = await api.saveResume({
+          ...rest,
+          title: `${item.title} (Copy)`,
+        });
+        const newDoc = created?.resume || created;
+        setResumes((prev) => [
+          {
+            id: newDoc._id,
+            title: newDoc.title,
+            updatedAt: "Just now",
+            data: newDoc,
+          },
+          ...prev,
+        ]);
+      } else {
+        const copy = {
+          id: `guest_res_${Date.now()}`,
+          title: `${item.title} (Copy)`,
+          updatedAt: new Date().toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+          data: { ...item.data, id: `guest_res_${Date.now()}`, title: `${item.title} (Copy)` },
+        };
+        const updated = [copy, ...resumes];
+        setResumes(updated);
+        localStorage.setItem("rg_guest_resumes", JSON.stringify(updated));
+      }
+      showToast("Resume duplicated");
+    } catch (err) {
+      showToast(err?.message || "Failed to duplicate resume");
+    }
   };
 
-  const handleDelete = (id) => {
-    const updated = resumes.filter((r) => r.id !== id);
-    syncStorage(updated);
-    showToast("Resume deleted");
+  const handleDelete = async (id) => {
+    try {
+      if (isAuthenticated) {
+        await api.deleteResume(id);
+        setResumes((prev) => prev.filter((r) => r.id !== id));
+      } else {
+        const updated = resumes.filter((r) => r.id !== id);
+        setResumes(updated);
+        localStorage.setItem("rg_guest_resumes", JSON.stringify(updated));
+      }
+      showToast("Resume deleted");
+    } catch (err) {
+      showToast(err?.message || "Failed to delete resume");
+    }
   };
 
   return (
@@ -82,8 +143,15 @@ const MyResumes = () => {
         }}
       >
         <div>
-          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--primary)", textTransform: "uppercase" }}>
-            SAVED RESUMES ({resumes.length})
+          <span
+            style={{
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              color: "var(--primary)",
+              textTransform: "uppercase",
+            }}
+          >
+            {isAuthenticated ? "CLOUD RESUMES" : "LOCAL GUEST RESUMES"} ({resumes.length})
           </span>
           <h2 style={{ fontSize: "1.35rem", fontWeight: 800, marginTop: "3px" }}>My Resumes</h2>
           <p style={{ color: "var(--text-muted)", fontSize: "0.86rem", marginTop: "3px" }}>
@@ -93,7 +161,7 @@ const MyResumes = () => {
 
         <button
           onClick={() => {
-            localStorage.removeItem("rg_draft_resume");
+            localStorage.removeItem(draftStorageKey);
             navigate("/resume-builder");
           }}
           style={{
@@ -113,7 +181,20 @@ const MyResumes = () => {
         </button>
       </div>
 
-      {resumes.length === 0 ? (
+      {loading ? (
+        <div
+          style={{
+            background: "var(--bg-card)",
+            border: "1px solid var(--border-color)",
+            borderRadius: "14px",
+            padding: "40px",
+            textAlign: "center",
+            color: "var(--text-muted)",
+          }}
+        >
+          Loading your cloud resumes...
+        </div>
+      ) : resumes.length === 0 ? (
         <div
           style={{
             background: "var(--bg-card)",
@@ -184,7 +265,9 @@ const MyResumes = () => {
                   </small>
                 </div>
 
-                <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginTop: "10px" }}>{item.title}</h3>
+                <h3 style={{ fontSize: "1.05rem", fontWeight: 700, marginTop: "10px" }}>
+                  {item.title}
+                </h3>
                 <p style={{ fontSize: "0.83rem", color: "var(--text-muted)", marginTop: "4px" }}>
                   {item.data?.fullName || "Unnamed Candidate"} • {item.data?.jobTitle || "General Role"}
                 </p>
@@ -238,7 +321,7 @@ const MyResumes = () => {
                 </button>
                 <button
                   onClick={() => {
-                    localStorage.setItem("rg_draft_resume", JSON.stringify(item.data));
+                    localStorage.setItem(draftStorageKey, JSON.stringify(item.data));
                     navigate("/ats-score");
                   }}
                   title="Check ATS Score"

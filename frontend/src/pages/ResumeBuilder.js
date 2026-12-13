@@ -26,6 +26,7 @@ import {
 } from "react-icons/fi";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 import {
   extractTextFromFile,
   parseResumeStructured,
@@ -83,40 +84,45 @@ const TEMPLATE_PRESETS = {
   "classic-terracotta": { accentColor: "#7c2d12", layoutStyle: "single" },
 };
 
-const pushNotification = (title, message) => {
-  try {
-    const existing = JSON.parse(localStorage.getItem("rg_notifications") || "[]");
-    const next = [
-      {
-        id: Date.now().toString(),
-        title,
-        message,
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        read: false,
-      },
-      ...(Array.isArray(existing) ? existing : []),
-    ].slice(0, 20);
-    localStorage.setItem("rg_notifications", JSON.stringify(next));
-    window.dispatchEvent(new Event("rg_notif_updated"));
-  } catch {
-    // ignore
-  }
-};
-
 const ResumeBuilder = () => {
-  const { user, isGuest } = useAuth();
+  const { user, isGuest, isAuthenticated } = useAuth();
   const { showToast } = useTheme();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const userId = user?.id || user?._id || "member";
+  const draftStorageKey = isGuest ? "rg_draft_guest" : `rg_draft_${userId}`;
+  const notifStorageKey = isGuest ? "rg_notifications_guest" : `rg_notifications_${userId}`;
+
+  const pushNotification = (title, message) => {
+    try {
+      const existing = JSON.parse(localStorage.getItem(notifStorageKey) || "[]");
+      const next = [
+        {
+          id: Date.now().toString(),
+          title,
+          message,
+          time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          read: false,
+        },
+        ...(Array.isArray(existing) ? existing : []),
+      ].slice(0, 20);
+      localStorage.setItem(notifStorageKey, JSON.stringify(next));
+      window.dispatchEvent(new Event("rg_notif_updated"));
+    } catch {
+      // ignore
+    }
+  };
 
   const [activeStep, setActiveStep] = useState("personal");
   const [showPreview, setShowPreview] = useState(true);
   const [skillInput, setSkillInput] = useState("");
   const [lastSavedTime, setLastSavedTime] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const [resume, setResume] = useState(() => {
     try {
-      const savedDraft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
+      const savedDraft = JSON.parse(localStorage.getItem(draftStorageKey) || "null");
       if (savedDraft) return { ...INITIAL_RESUME, ...savedDraft };
     } catch {
       // ignore
@@ -132,6 +138,23 @@ const ResumeBuilder = () => {
   const [redoStack, setRedoStack] = useState([]);
 
   useEffect(() => {
+    try {
+      const savedDraft = JSON.parse(localStorage.getItem(draftStorageKey) || "null");
+      if (savedDraft) {
+        setResume({ ...INITIAL_RESUME, ...savedDraft });
+      } else {
+        setResume({
+          ...INITIAL_RESUME,
+          fullName: !isGuest && user?.name ? user.name : "",
+          email: !isGuest && user?.email ? user.email : "",
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, [draftStorageKey, isGuest, user?.name, user?.email]);
+
+  useEffect(() => {
     const tpl = searchParams.get("template");
     if (tpl && TEMPLATE_PRESETS[tpl]) {
       setResume((prev) => ({ ...prev, ...TEMPLATE_PRESETS[tpl] }));
@@ -140,14 +163,14 @@ const ResumeBuilder = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem("rg_draft_resume", JSON.stringify(resume));
+      localStorage.setItem(draftStorageKey, JSON.stringify(resume));
       setLastSavedTime(
         new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
       );
     } catch {
       // ignore quota error
     }
-  }, [resume]);
+  }, [resume, draftStorageKey]);
 
   const updateResume = (updater) => {
     setHistory((prev) => [...prev.slice(-19), resume]);
@@ -171,7 +194,6 @@ const ResumeBuilder = () => {
     setResume(next);
   };
 
-  // Profile Photo Upload (Strictly JPG, JPEG, PNG only)
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -191,16 +213,25 @@ const ResumeBuilder = () => {
     reader.readAsDataURL(file);
   };
 
-  // Resume Upload (Strictly PDF, DOC, DOCX, JPG, JPEG, PNG only)
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
     try {
-      const rawText = await extractTextFromFile(file);
-      const extracted = parseResumeStructured(rawText);
+      let rawText = "";
+      try {
+        const serverRes = await api.uploadResume(file);
+        rawText = serverRes?.text || serverRes?.rawText || "";
+      } catch {
+        rawText = await extractTextFromFile(file);
+      }
 
+      if (!rawText) {
+        rawText = await extractTextFromFile(file);
+      }
+
+      const extracted = parseResumeStructured(rawText);
       updateResume((prev) => ({
         ...prev,
         fullName: extracted.fullName || prev.fullName,
@@ -221,37 +252,61 @@ const ResumeBuilder = () => {
         customSections:
           extracted.customSections.length > 0 ? extracted.customSections : prev.customSections,
       }));
-
       showToast(
         `Extracted profile, ${extracted.experience.length} roles, ${extracted.projects.length} projects & ${extracted.skills.length} skills!`
       );
       pushNotification("Resume Imported", `Full resume parsed from ${file.name}.`);
     } catch (err) {
-      showToast(err?.message || "Invalid file! Only PDF, Word (.doc/.docx), or Image (.jpg/.png) allowed.");
+      showToast(
+        err?.message || "Invalid file! Only PDF, Word (.doc/.docx), or Image (.jpg/.png) allowed."
+      );
     }
   };
 
-  const handleSaveToCollection = () => {
+  const handleSaveToCollection = async () => {
+    setSaving(true);
     try {
-      const list = JSON.parse(localStorage.getItem("rg_resumes") || "[]");
-      const resumeId = resume.id || `res_${Date.now()}`;
-      const entry = {
-        id: resumeId,
-        title: resume.title || "Untitled Resume",
-        updatedAt: new Date().toLocaleDateString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
-        data: { ...resume, id: resumeId },
-      };
-      const filtered = Array.isArray(list) ? list.filter((r) => r.id !== resumeId) : [];
-      localStorage.setItem("rg_resumes", JSON.stringify([entry, ...filtered]));
-      setResume(entry.data);
-      showToast("Resume saved to My Resumes!");
-      pushNotification("Resume Saved", `"${entry.title}" was saved to your workspace.`);
-    } catch {
-      showToast("Unable to save resume locally.");
+      if (isAuthenticated) {
+        const payload = {
+          ...resume,
+          title: resume.title || "Untitled Resume",
+        };
+        const cloudId = resume._id;
+        const savedDoc = cloudId
+          ? await api.updateResume(cloudId, payload)
+          : await api.saveResume(payload);
+
+        const merged = {
+          ...payload,
+          ...(savedDoc?.resume || savedDoc || {}),
+        };
+        setResume(merged);
+        localStorage.setItem(draftStorageKey, JSON.stringify(merged));
+        showToast("Resume saved to MongoDB Cloud!");
+        pushNotification("Resume Saved", `"${merged.title}" was synced to your cloud account.`);
+      } else {
+        const list = JSON.parse(localStorage.getItem("rg_guest_resumes") || "[]");
+        const resumeId = resume.id || `guest_res_${Date.now()}`;
+        const entry = {
+          id: resumeId,
+          title: resume.title || "Untitled Resume",
+          updatedAt: new Date().toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+          data: { ...resume, id: resumeId },
+        };
+        const filtered = Array.isArray(list) ? list.filter((r) => r.id !== resumeId) : [];
+        localStorage.setItem("rg_guest_resumes", JSON.stringify([entry, ...filtered]));
+        setResume(entry.data);
+        showToast("Resume saved locally (Sign in to sync to cloud)!");
+        pushNotification("Resume Saved", `"${entry.title}" was saved locally in Guest Mode.`);
+      }
+    } catch (err) {
+      showToast(err?.message || "Unable to save resume.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -290,8 +345,7 @@ const ResumeBuilder = () => {
   }, [resume]);
 
   const currentStepIndex = STEPS.findIndex((s) => s.id === activeStep);
-  const isSingleColumn =
-    resume.layoutStyle === "single" || resume.layoutStyle === "table-academic";
+  const isSingleColumn = resume.layoutStyle === "single" || resume.layoutStyle === "table-academic";
   const isTabular = resume.layoutStyle === "table-academic";
 
   return (
@@ -319,11 +373,16 @@ const ResumeBuilder = () => {
         </div>
 
         <div className="rg-toolbar-right">
-          <button className="rg-tool-btn primary" onClick={handleSaveToCollection}>
-            <FiSave /> Save Resume
+          <button
+            className="rg-tool-btn primary"
+            onClick={handleSaveToCollection}
+            disabled={saving}
+          >
+            <FiSave /> {saving ? "Saving..." : "Save Resume"}
           </button>
           <button className="rg-tool-btn" onClick={() => setShowPreview((p) => !p)}>
-            {showPreview ? <FiEyeOff /> : <FiEye />} {showPreview ? "Hide Preview" : "Show Preview"}
+            {showPreview ? <FiEyeOff /> : <FiEye />}
+            {showPreview ? "Hide Preview" : "Show Preview"}
           </button>
           <button className="rg-tool-btn" onClick={() => exportResumeAsPDF()}>
             <FiPrinter /> PDF
@@ -395,7 +454,6 @@ const ResumeBuilder = () => {
                 </label>
               </div>
 
-              {/* Profile Photo Upload Box (Strictly JPG, JPEG, PNG only) */}
               <div
                 style={{
                   display: "flex",
@@ -477,7 +535,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ fullName: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>Target Job Title *</label>
                   <input
@@ -487,7 +544,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ jobTitle: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>Email Address *</label>
                   <input
@@ -497,7 +553,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ email: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>Phone Number *</label>
                   <div className="rg-phone-row">
@@ -518,7 +573,6 @@ const ResumeBuilder = () => {
                     />
                   </div>
                 </div>
-
                 <div className="rg-field">
                   <label>City *</label>
                   <input
@@ -528,7 +582,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ city: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>State / Province</label>
                   <input
@@ -538,7 +591,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ state: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>PIN / Postal Code</label>
                   <input
@@ -548,7 +600,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ pincode: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>Country *</label>
                   <input
@@ -557,7 +608,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ country: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>LinkedIn Profile URL</label>
                   <input
@@ -567,7 +617,6 @@ const ResumeBuilder = () => {
                     onChange={(e) => updateResume({ linkedin: e.target.value })}
                   />
                 </div>
-
                 <div className="rg-field">
                   <label>GitHub / Portfolio URL</label>
                   <input
@@ -594,7 +643,11 @@ const ResumeBuilder = () => {
                 <div className="rg-field full">
                   <label>
                     <span>Professional Summary / Objective</span>
-                    <button type="button" className="rg-ai-inline-btn" onClick={handleGenerateAISummary}>
+                    <button
+                      type="button"
+                      className="rg-ai-inline-btn"
+                      onClick={handleGenerateAISummary}
+                    >
                       <FiZap /> Auto-Draft with AI
                     </button>
                   </label>
@@ -669,6 +722,7 @@ const ResumeBuilder = () => {
                       <FiTrash2 /> Remove
                     </button>
                   </div>
+
                   <div className="rg-field-grid">
                     <div className="rg-field">
                       <label>Job Title</label>
@@ -770,6 +824,7 @@ const ResumeBuilder = () => {
                       <FiTrash2 /> Remove
                     </button>
                   </div>
+
                   <div className="rg-field-grid">
                     <div className="rg-field">
                       <label>Degree / Course</label>
@@ -871,6 +926,7 @@ const ResumeBuilder = () => {
                       <FiTrash2 /> Remove
                     </button>
                   </div>
+
                   <div className="rg-field-grid">
                     <div className="rg-field">
                       <label>Project Name</label>
@@ -956,6 +1012,7 @@ const ResumeBuilder = () => {
                       <FiTrash2 /> Remove
                     </button>
                   </div>
+
                   <div className="rg-field-grid">
                     <div className="rg-field">
                       <label>Certificate / Achievement Title</label>
@@ -1030,6 +1087,7 @@ const ResumeBuilder = () => {
                       <FiTrash2 /> Remove
                     </button>
                   </div>
+
                   <div className="rg-field-grid">
                     <div className="rg-field full">
                       <label>Section Heading *</label>
@@ -1099,8 +1157,8 @@ const ResumeBuilder = () => {
               <button
                 type="button"
                 className="rg-tool-btn primary"
-                onClick={() => {
-                  handleSaveToCollection();
+                onClick={async () => {
+                  await handleSaveToCollection();
                   navigate("/ats-score");
                 }}
               >
@@ -1352,7 +1410,7 @@ const ResumeBuilder = () => {
                     <div className="rg-a4-sec-title">Certifications & Achievements</div>
                     {resume.certifications.map((c, i) => (
                       <div key={i} style={{ fontSize: "0.66rem", marginBottom: "3px" }}>
-                        • {c.title} {c.issuer ? `(${c.issuer})` : ""}
+                        - {c.title} {c.issuer ? `(${c.issuer})` : ""}
                       </div>
                     ))}
                   </div>
@@ -1368,7 +1426,7 @@ const ResumeBuilder = () => {
                           .filter(Boolean)
                           .map((line, li) => (
                             <div key={li} style={{ fontSize: "0.66rem", marginBottom: "2px" }}>
-                              • {line}
+                              - {line}
                             </div>
                           ))}
                       </div>

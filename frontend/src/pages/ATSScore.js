@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { FiUpload, FiCheckCircle, FiAlertCircle, FiZap, FiFileText } from "react-icons/fi";
 import { extractTextFromFile, parseResumeStructured } from "../utils/clientFileParser";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import api from "../services/api";
 
 const ATSScore = () => {
+  const { user, isGuest, isAuthenticated } = useAuth();
   const { showToast } = useTheme();
+
+  const userId = user?.id || user?._id || "member";
+  const draftStorageKey = isGuest ? "rg_draft_guest" : `rg_draft_${userId}`;
+
+  const [activeResumeId, setActiveResumeId] = useState(null);
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -21,8 +29,9 @@ const ATSScore = () => {
 
   useEffect(() => {
     try {
-      const draft = JSON.parse(localStorage.getItem("rg_draft_resume") || "null");
+      const draft = JSON.parse(localStorage.getItem(draftStorageKey) || "null");
       if (draft) {
+        setActiveResumeId(draft._id || null);
         setForm((prev) => ({
           ...prev,
           fullName: draft.fullName || "",
@@ -49,16 +58,23 @@ const ATSScore = () => {
     } catch {
       // ignore
     }
-  }, []);
+  }, [draftStorageKey]);
 
-  // Strictly accepts PDF, DOC, DOCX, JPG, JPEG, PNG only (via extractTextFromFile guard)
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
     try {
-      const rawText = await extractTextFromFile(file);
+      let rawText = "";
+      try {
+        const serverRes = await api.uploadResume(file);
+        rawText = serverRes?.text || serverRes?.rawText || "";
+      } catch {
+        rawText = await extractTextFromFile(file);
+      }
+      if (!rawText) rawText = await extractTextFromFile(file);
+
       const parsed = parseResumeStructured(rawText);
 
       setForm((prev) => ({
@@ -91,12 +107,11 @@ const ATSScore = () => {
     }
   };
 
-  const calculateATS = (e) => {
+  const calculateATS = async (e) => {
     e.preventDefault();
     let score = 0;
     const feedback = [];
 
-    // 1. Contact Info (12 pts)
     if (form.fullName.trim() && form.email.includes("@") && form.phone.trim().length >= 10) {
       score += 12;
       feedback.push({ ok: true, text: "Core contact details (Name, Email, 10-digit Phone) verified." });
@@ -107,7 +122,6 @@ const ATSScore = () => {
       });
     }
 
-    // 2. Portfolio / LinkedIn / GitHub Link (8 pts)
     if (form.linkedinOrGithub.trim().length > 5) {
       score += 8;
       feedback.push({
@@ -121,7 +135,6 @@ const ATSScore = () => {
       });
     }
 
-    // 3. Summary Depth (15 pts)
     const summaryWords = form.summary.trim().split(/\s+/).filter(Boolean).length;
     if (summaryWords >= 25 && summaryWords <= 85) {
       score += 15;
@@ -136,7 +149,6 @@ const ATSScore = () => {
       feedback.push({ ok: false, text: "Write a complete 3–4 line Objective/Summary (+15 pts)." });
     }
 
-    // 4. Skills Coverage (20 pts)
     const skillList = form.skills
       .split(",")
       .map((s) => s.trim())
@@ -160,7 +172,6 @@ const ATSScore = () => {
       });
     }
 
-    // 5. Work Experience (15 pts)
     if (form.experience.trim().length >= 40) {
       score += 15;
       feedback.push({
@@ -174,7 +185,6 @@ const ATSScore = () => {
       });
     }
 
-    // 6. Projects Section (12 pts)
     if (form.projects.trim().length >= 35) {
       score += 12;
       feedback.push({ ok: true, text: "Practical projects with implementation details detected." });
@@ -185,7 +195,6 @@ const ATSScore = () => {
       });
     }
 
-    // 7. Education (10 pts)
     if (form.education.trim().length >= 10) {
       score += 10;
       feedback.push({ ok: true, text: "Academic qualification details present." });
@@ -196,7 +205,6 @@ const ATSScore = () => {
       });
     }
 
-    // 8. Action Verbs & Measurable Impact Check (8 pts)
     const combinedBody = `${form.experience} ${form.projects}`.toLowerCase();
     const hasActionVerbs =
       /(developed|implemented|built|designed|managed|created|optimized|integrated|automated|architected|engineered)/.test(
@@ -222,7 +230,6 @@ const ATSScore = () => {
       });
     }
 
-    // Optional Job Description Keyword Match & Missing Keywords
     let jdStats = null;
     if (form.jobDescription.trim().length > 15 && skillList.length > 0) {
       const jdLower = form.jobDescription.toLowerCase();
@@ -237,6 +244,21 @@ const ATSScore = () => {
 
     setResult({ score, feedback, jdStats });
     localStorage.setItem("rg_latest_ats_score", String(score));
+
+    // Sync ATS score back to active draft and MongoDB resume if logged in
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftStorageKey) || "null");
+      if (draft) {
+        const updatedDraft = { ...draft, atsScore: score };
+        localStorage.setItem(draftStorageKey, JSON.stringify(updatedDraft));
+      }
+      if (isAuthenticated && activeResumeId) {
+        await api.updateResume(activeResumeId, { atsScore: score }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+
     showToast(`ATS Evaluation Complete: ${score}/100`);
   };
 
